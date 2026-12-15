@@ -1,0 +1,15 @@
+const fs = require('node:fs')
+const path = require('node:path')
+const ui = require('lucide')
+const read = file => fs.readFileSync(path.join(__dirname, 'src', file), 'utf8')
+const files=['index.html','app.js','style.css','word.js'].map(read)
+const names=read('icons.txt').trim().split(/\s+/)
+const icons=names.map(name=>{if(!ui[name])throw Error(name);return '<symbol id="ic-'+name+'" viewBox="0 0 24 24">'+ui[name].map(([n,props])=>'<'+n+' '+Object.entries(props).map(([k,v])=>k+'="'+v+'"').join(" ")+'/>').join('')+'</symbol>'}).join('')
+let style=files[2],license=fs.readFileSync(path.join(__dirname, 'node_modules/lucide/LICENSE'), 'utf8')
+for(const f of ['dm-sans','source-serif-4']){
+ const r=path.join(__dirname, 'node_modules/@fontsource-variable', f)
+ style=style.replace('@'+f+'@',fs.readFileSync(r+'/files/'+f+'-latin-wght-normal.woff2').toString("base64"))
+ license+='\n'+fs.readFileSync(r+'/LICENSE', 'utf8')
+}
+let final=files[0].replace("<!--style-->",()=>'<style>'+style+'</style>').replace('<!--icons-->',()=>icons).replace('<!--car-->',()=>read('car.svg')).replace('<!--app-->',()=>'<script>\n"use strict";\n'+files[3]+'\n'+files[1]+'\n</script>').replace(/\[icon:(\w+)\]/g,(_,n)=>{if(!names.includes(n))throw Error('missing icon '+n);return '<svg aria-hidden="true" class="ico"><use href="#ic-'+n+'"/></svg>'})
+fs.writeFileSync(path.join(__dirname, 'Folio.html'),final+'\n<!-- '+license.replace(/--/g,'—')+' -->')
