@@ -9,3 +9,9 @@ test-results/
 *.json
 !package.json
 !package-lock.json
+.venv/
+__pycache__/
+*.py[cod]
+dist/
+!components.json
+!jsconfig.json

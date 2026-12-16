@@ -4,13 +4,29 @@
   "private": true,
   "description": "Actas de directorio para la compra de vehículos en Paraguay",
   "scripts": {
-    "build": "node build.cjs",
-    "test": "npm run build && node tests/verify.cjs"
+    "build": "vite build && node build.cjs",
+    "test": "npm run build && node --test tests/vehicle.test.cjs tests/escritura.cjs && node tests/word.cjs && node tests/verify.cjs && node tests/ocr.cjs",
+    "dev": "vite"
   },
   "devDependencies": {
     "@fontsource-variable/dm-sans": "5.3.1",
     "@fontsource-variable/source-serif-4": "5.3.2",
+    "@tailwindcss/vite": "^4.3.5",
+    "@vitejs/plugin-vue": "^6.1.1",
     "lucide": "1.8.0",
-    "playwright": "1.62.1"
-  }
+    "playwright": "1.62.1",
+    "tailwindcss": "^4.3.5",
+    "tw-animate-css": "^1.5.0",
+    "vite": "^8.4.4",
+    "vite-plugin-singlefile": "^2.3.4"
+  },
+  "dependencies": {
+    "@vueuse/core": "^15.1.0",
+    "class-variance-authority": "^0.7.1",
+    "clsx": "^2.1.1",
+    "reka-ui": "^2.12.0",
+    "tailwind-merge": "^3.7.3",
+    "vue": "^3.5.47"
+  },
+  "type": "module"
 }

@@ -1,15 +1,25 @@
-const fs = require('node:fs')
-const path = require('node:path')
-const ui = require('lucide')
-const read = file => fs.readFileSync(path.join(__dirname, 'src', file), 'utf8')
-const files=['index.html','app.js','style.css','word.js'].map(read)
-const names=read('icons.txt').trim().split(/\s+/)
-const icons=names.map(name=>{if(!ui[name])throw Error(name);return '<symbol id="ic-'+name+'" viewBox="0 0 24 24">'+ui[name].map(([n,props])=>'<'+n+' '+Object.entries(props).map(([k,v])=>k+'="'+v+'"').join(" ")+'/>').join('')+'</symbol>'}).join('')
-let style=files[2],license=fs.readFileSync(path.join(__dirname, 'node_modules/lucide/LICENSE'), 'utf8')
-for(const f of ['dm-sans','source-serif-4']){
- const r=path.join(__dirname, 'node_modules/@fontsource-variable', f)
- style=style.replace('@'+f+'@',fs.readFileSync(r+'/files/'+f+'-latin-wght-normal.woff2').toString("base64"))
- license+='\n'+fs.readFileSync(r+'/LICENSE', 'utf8')
+const { readFileSync, readdirSync, writeFileSync } = require('node:fs')
+const { join } = require('node:path')
+
+const dist = join(__dirname, 'dist')
+const files = readdirSync(dist)
+if (files.length !== 1 || files[0] !== 'index.html') {
+  throw Error('The offline build must contain one HTML file')
 }
-let final=files[0].replace("<!--style-->",()=>'<style>'+style+'</style>').replace('<!--icons-->',()=>icons).replace('<!--car-->',()=>read('car.svg')).replace('<!--app-->',()=>'<script>\n"use strict";\n'+files[3]+'\n'+files[1]+'\n</script>').replace(/\[icon:(\w+)\]/g,(_,n)=>{if(!names.includes(n))throw Error('missing icon '+n);return '<svg aria-hidden="true" class="ico"><use href="#ic-'+n+'"/></svg>'})
-fs.writeFileSync(path.join(__dirname, 'Folio.html'),final+'\n<!-- '+license.replace(/--/g,'—')+' -->')
+const html = readFileSync(join(dist, 'index.html'), 'utf8')
+if (!html.includes("<html lang=\"es-PY\">") || !html.includes("connect-src 'none'")) {
+  throw Error('The offline build is missing its language or content security policy')
+}
+
+const licenses = [
+  'lucide/LICENSE',
+  '@fontsource-variable/dm-sans/LICENSE',
+  '@fontsource-variable/source-serif-4/LICENSE',
+  'vue/LICENSE',
+  'reka-ui/LICENSE',
+  'class-variance-authority/LICENSE',
+  'tailwind-merge/LICENSE.md',
+  'tailwindcss/LICENSE',
+  'tw-animate-css/LICENSE',
+].map(file => readFileSync(join(__dirname, 'node_modules', file), 'utf8'))
+writeFileSync(join(__dirname, 'Folio.html'), html + '\n<!-- ' + licenses.join('\n').replace(/--/g, '—') + ' -->\n')

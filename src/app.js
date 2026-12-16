@@ -1,3 +1,7 @@
+import { scanDocument } from './ocr-transport.js'
+import { documentSteps } from './shell-state.js'
+import { parseDocument } from './vehicle.js'
+import { makeWord } from './word.js'
 const $=id=>document.getElementById(id)
 const h=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
 const I=n=>'<svg class="ico" aria-hidden="true"><use href="#ic-'+n+'"/></svg>'
@@ -94,9 +98,9 @@ function review(){
  return '<div class="note '+(count?'warn':'good')+'"><b>'+(count?(count===1?'1 punto pendiente':count+' puntos pendientes'):'Datos completos para revisión')+'</b>'+(count?'Podés corregirlos ahora o descargar un borrador con los pendientes identificados.':'Leé el texto completo y cotejalo con los antecedentes antes de usarlo.')+'</div>'+panels.slice(0,4).map((p,i)=>{let items=problems(i);return '<button type="button" class="reviewline '+(items.length?'issue':'')+'" data-act="jump" data-step="'+i+'">'+I(items.length?'CircleAlert':'CircleCheck')+'<span><b>'+p+'</b><small>'+h(items.length?items.map(q=>q.msg).join(' '):details[i])+'</small></span>'+I('ChevronRight')+'</button>'}).join('')+'<div class="help rest">Estas comprobaciones son orientativas. La revisión final corresponde a la escribana.</div>'
 }
 function render(){
- $('steps').innerHTML=panels.map((x,i)=>'<button type="button" data-act="jump" data-step="'+i+'" '+(step===i?'aria-current="step"':'')+' class="'+(i<step&&!problems(i).length?'past':'')+'"><b>'+(i<step&&!problems(i).length?I('Check'):i+1)+'</b>'+x+'</button>').join('')
+ documentSteps.value=panels.map((label,i)=>({label,active:step===i,complete:i<step&&!problems(i).length}))
  const html=step===0?grid(field('company',8,{ph:'Ej. Lapacho del Sur S.A.'}),field('num',4,{ph:'Ej. 24'}),field('city',6,{ph:'Ej. Asunción',cls:'date-sm'}),field('date',6,{type:'date',cls:'date-sm'}),field('place',12,{ph:'Calle, número y referencia'}),field('start',6,{type:'time'}),field('end',6,{type:'time'})):step===1?attendance():step===2?vehicle():step===3?decision():review()
- $('fields').innerHTML='<div class="heading"><span>'+I(icons[step])+'</span><h2 id="stepname" tabindex="-1">'+headings[step]+'</h2>'+(step===2?'<button type="button" class="paste ml" data-act="paste">'+I('MessageSquareText')+'Pegar mensaje</button>':'')+'</div>'+html
+ $('fields').innerHTML='<div class="heading"><span>'+I(icons[step])+'</span><h2 id="stepname" tabindex="-1">'+headings[step]+'</h2>'+(step===2?'<div class="vehicle-actions ml"><button type="button" class="paste" data-act="paste">'+I('MessageSquareText')+'Pegar mensaje</button>'+(document.documentElement.dataset.ocr==='true'?'<button type="button" class="paste" data-act="ocr">'+I('FileText')+'Escanear documento</button>':'')+'</div>':'')+'</div>'+html
  $('back').innerHTML=step?I('ArrowLeft')+'Anterior':I('Save')+'Guardar borrador'
  $('next').innerHTML=step===4?I('Download')+'Descargar Word':(step===3?'Revisar acta':'Siguiente')+I('ArrowRight')
  $('example').hidden=!a.demo
@@ -145,14 +149,14 @@ function docModel(){
  p('En la ciudad de ',val('city','ciudad'),', República del Paraguay, ',date,', siendo las ',val('start','hora de inicio'),' horas, se reúne el directorio de ',val('company','razón social',x=>x,true),', en ',val('place','dirección de la reunión'),'.')
  p(a.people.length===1?'Asiste a la reunión ':'Asisten a la reunión ',a.people.length?t(joinEs(a.people.map(displayPerson)),false,'people'):pend('asistentes'),'. Preside la sesión ',who('chair','quien preside'),' y actúa en secretaría ',who('clerk','responsable de secretaría'),'.')
  p(a.quorum?'Constatado el quórum conforme al estatuto social, se declara abierta la sesión.':pend('Verificar el quórum y la apertura de la sesión.'))
- rich('head','ORDEN DEL DÍA')
+ rich('head','ORDEN DEL DÍA.')
  p(t('Punto único. ',true),'Consideración de la compra de un vehículo para la sociedad.')
  const desc=[val('kind','tipo de vehículo'),', marca ',val('make','marca',x=>x,true),', modelo ',val('model','modelo',x=>x,true),', año ',val('year','año'),', ',val('state','condición',x=>x==='Usado'?'de segunda mano':'0 km')]
  if(filled('plate'))desc.push(', chapa ',t(a.plate.trim(),false,'plate'))
  if(filled('vin'))desc.push(', chasis N.º ',t(a.vin.trim(),false,'vin'))
  p(t('DESARROLLO. ',true),'Se plantea la necesidad de adquirir un vehículo para ',val('reason','motivo de la compra',toDash),'. Se considera la oferta de ',val('seller','vendedor'),' por el vehículo que se detalla a continuación.')
  p(...desc,'. El precio propuesto es de ',val('price','precio y moneda',()=>money(),true),', ',val('pay','forma de pago',v=>v==='Otra modalidad'?'según las condiciones indicadas':v.toLowerCase()),...(['A crédito','Otra modalidad'].includes(a.pay)?['. Se establecen las siguientes condiciones de pago. ',val('terms','detalle del pago',toDash)]:[]),'.')
- rich('head','RESOLUCIÓN')
+ rich('head','RESOLUCIÓN.')
  if(!a.outcome)p(pend('Dejar constancia del resultado de la votación y, si corresponde, de la autorización para firmar.'))
  else if(!approved())p(a.outcome==='Se posterga'?'El directorio resuelve postergar la decisión sobre la compra propuesta.':'El directorio resuelve no aprobar la compra propuesta.')
  else{
@@ -168,11 +172,10 @@ function docModel(){
 }
 function draw(){
  const s=docModel(),active=document.activeElement?.name
- const markup=s.blocks.map((b,idx)=>{
-  const tag=b.type==='title'?'h3':b.type==='head'?'h4':'p'
-  return '<'+tag+' data-row="'+idx+'">'+b.r.map(r=>{const x=r.b?'<b>'+h(r.s)+'</b>':h(r.s);return r.missing?'<span class="missing">'+x+'</span>':active&&[r.key, r.key==='price'?'currency':''].includes(active)?'<mark>'+x+'</mark>':x}).join('')+'</'+tag+'>'
- }).join('')
- $('paper').innerHTML='<span class="stamp">'+h(s.banner)+(s.issues.length?' · Pendiente':'')+'</span>'+markup+'<div class="signatures">'+s.signatures.map(ss=>'<div class="sig"><b>'+h(ss[0])+'</b>'+ss.slice(1).map(x=>'<span>'+h(x)+'</span>').join('')+'</div>').join('')+'</div>'
+ const inline=(b,idx)=>'<span data-row="'+idx+'">'+b.r.map(r=>{const x=r.b||b.type!=='p'?'<b>'+h(r.s)+'</b>':h(r.s);return r.missing?'<span class="missing">'+x+'</span>':active&&[r.key,r.key==='price'?'currency':''].includes(active)?'<mark>'+x+'</mark>':x}).join('')+'</span>'
+ const title=s.blocks[0],body=s.blocks.slice(1).map((b,i)=>inline(b,i+1)).join(' ')
+ $('paper').innerHTML='<p class="folio-title">'+inline(title,0)+' --------</p><p><b>'+h(s.banner.toUpperCase())+(s.issues.length?' · PENDIENTE DE REVISIÓN':'')+'. </b>'+body+(s.signatures.length?' <b>Firmantes: '+h(s.signatures.map(p=>p.join(' · ')).join('; '))+'.</b>':'')+'</p>'
+
 }
 function updateError(el,show,txt){
  if(!el)return
@@ -343,26 +346,23 @@ function expand(){
  layout()
  if(on)el.focus({preventScroll:true});else{window.scrollTo(0,scrollYBefore);previousFocus?.focus({preventScroll:true})}
 }
-function filemenu(open){$('files').hidden=!open;$('filebtn').setAttribute('aria-expanded',String(open))}
 document.addEventListener('keydown',e=>{
- if(e.key==='Escape'&&!$('modal').open){if(!$('files').hidden){filemenu(false);$('filebtn').focus()}else if(document.body.classList.contains('full'))expand()}
+ if(e.key==='Escape'&&!$('modal').open&&document.body.classList.contains('full'))expand()
 })
-document.addEventListener('focusin',e=>{if(!e.target.closest('.filebox'))filemenu(false)})
 document.addEventListener('click',e=>{
  const b=e.target.closest('button[data-act]'),cmd=b?.dataset.act
- if(cmd!=='files')filemenu(false)
  if(!cmd)return
  const id=b.dataset.id
  switch(cmd){
- case 'files':filemenu($('files').hidden);break
  case 'new':case 'sample':{
  const take=cmd==='sample'
  const act=()=>resetTo(take?example():blank())
  if(dirty)ask(take?'¿Restaurar el ejemplo?':'¿Empezar una nueva acta?','Los cambios que no hayas guardado se perderán. Para conservarlos, cancelá y elegí Archivo → Guardar borrador.',take?'Restaurar':'Empezar en blanco',act);else act()
  break}
  case 'paste':messageIntake();break
+ case 'ocr':documentIntake();break
  case 'open':$('draftfile').click();break
- case 'local':dialog('Cómo usar Folio','<div class="msg"><p><b>Probá con el ejemplo.</b> Los datos iniciales son ficticios. Cambiá cualquier campo y mirá la vista previa. El ejemplo mantiene su marca al exportar.</p><p><b>Para empezar en blanco</b>, elegí Nueva acta. Podés avanzar aunque falten datos y ver los pendientes en Revisión. Folio usa una plantilla local, sin IA ni envío de datos.</p><p><b>Para seguir después</b>, guardá un borrador .json y abrilo desde Archivo. Al cerrar o recargar esta página se pierden los cambios sin guardar. Guardá el archivo en una carpeta privada, ya que no está cifrado.</p><p><b>Descargar Word</b> crea una copia editable. Los cambios que hagas en Word no vuelven a Folio. Todo documento requiere revisión profesional.</p></div>',button('Entendido','close','primary'));break
+ case 'local':dialog('Cómo usar Folio','<div class="msg"><p><b>Probá con el ejemplo.</b> Los datos iniciales son ficticios. Cambiá cualquier campo y mirá la vista previa. El ejemplo mantiene su marca al exportar.</p><p><b>Para empezar en blanco</b>, elegí Nueva acta. Podés avanzar aunque falten datos y ver los pendientes en Revisión. Folio usa una plantilla local. La edición opcional con escaneo procesa documentos en este equipo mediante IA local.</p><p><b>Escanear documentos:</b> iniciá la edición local con OCR siguiendo las instrucciones del proyecto. En Vehículo, elegí Escanear documento y revisá cada sugerencia antes de aplicarla. Las imágenes y la transcripción no se guardan en el borrador.</p><p><b>Para seguir después</b>, guardá un borrador .json y abrilo desde Archivo. Al cerrar o recargar esta página se pierden los cambios sin guardar. Guardá el archivo en una carpeta privada, ya que no está cifrado.</p><p><b>Descargar Word</b> crea una copia editable. Los cambios que hagas en Word no vuelven a Folio. Todo documento requiere revisión profesional.</p></div>',button('Entendido','close','primary'));break
  case 'jump':go(+b.dataset.step);break
  case 'review':closeDialog();if(document.body.classList.contains('full'))expand();go(4);break
  case 'back':step?go(step-1):save();break
@@ -441,13 +441,56 @@ function messageIntake(){
  }else{
  const chosen=Array.from(area.querySelectorAll('input:checked'),el=>el.value)
  if(!chosen.length){$('pickerror').textContent='Seleccioná al menos un dato.';return}
- for(const k of chosen){
- if(k==='price')a.currency=found.currency
- if(k==='pay'&&a.pay!==found[k])a.terms=''
- a[k]=found[k]
- }
- a.checked=false;dirty=true;closeDialog();go(2);say('Datos aplicados. Revisá la compra y volvé a confirmar las facultades de firma.')
+ applyVehicleSelection(found,chosen)
  }
  }
 }
 $('modal').addEventListener('close',()=>{$('dialogcontent').replaceChildren();confirmAction=null})
+
+function applyVehicleSelection(found,chosen){
+ for(const k of chosen){if(k==='price')a.currency=found.currency;if(k==='pay'&&a.pay!==found[k])a.terms='';a[k]=found[k]}
+ a.checked=false;dirty=true;closeDialog();go(2);say('Datos aplicados. Revisá la compra y volvé a confirmar las facultades de firma.')
+}
+
+function documentIntake(){
+ dialog('Escanear documento','<p class="helper">Elegí una imagen JPG o PNG, o un PDF de hasta 5 páginas (máximo 16 MiB). El reconocimiento se realiza en este equipo. Revisá el documento y seleccioná los datos que quieras usar.</p><label class="fieldname" for="ocr-file">Documento del vehículo</label><input id="ocr-file" type="file" accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg"><div id="ocr-status" role="status" aria-live="polite"></div><div id="ocr-result"></div>',button('Cancelar','close')+'<button type="button" class="btn primary" id="ocr-run">Escanear</button>')
+ const modal=$('modal'),file=$('ocr-file'),status=$('ocr-status'),result=$('ocr-result'),run=$('ocr-run')
+ let request=null,active=true,seq=0,pages=[],found=null,current=0
+ modal.classList.add('ocr-dialog')
+ const cleanup=()=>{active=false;seq++;request?.abort();pages=[];found=null;modal.classList.remove('ocr-dialog');modal.removeEventListener('close',cleanup)}
+ modal.addEventListener('close',cleanup)
+ file.onchange=()=>{seq++;request?.abort();request=null;pages=[];found=null;result.replaceChildren();status.textContent='';run.disabled=false;run.textContent='Escanear'}
+ function showPage(source){
+  if(source&&Number.isInteger(source.page)&&pages[source.page])current=source.page
+  const p=pages[current], frame=$('ocr-frame');if(!p||!frame)return
+  $('ocr-page-label').textContent='Página '+(current+1)+' de '+pages.length
+  $('ocr-prev').disabled=current===0;$('ocr-next').disabled=current===pages.length-1
+  frame.innerHTML='<img alt="Página '+(current+1)+' del documento" src="'+h(p.image)+'"><span id="ocr-highlight" hidden></span>'
+  const box=source&&source.page===current&&p.blocks[source.block]?.bbox,mark=$('ocr-highlight')
+  if(Array.isArray(box)&&box.length===4&&box.every(Number.isFinite)&&p.width>0&&p.height>0){
+   const [x0,y0,x1,y1]=box;Object.assign(mark.style,{left:Math.max(0,x0/p.width*100)+'%',top:Math.max(0,y0/p.height*100)+'%',width:Math.max(0,Math.min(100,x1/p.width*100)-Math.max(0,x0/p.width*100))+'%',height:Math.max(0,Math.min(100,y1/p.height*100)-Math.max(0,y0/p.height*100))+'%'});mark.hidden=false
+  }
+  $('ocr-transcript').textContent=p.blocks.map(b=>b.text).join('\n')||'Sin texto reconocido en esta página.'
+ }
+ function review(){
+  const keys=Object.keys(found.fields).filter(k=>k!=='currency'&&labels[k]);const display=(data,k)=>k==='price'&&data.price?(data.currency==='USD'?'US$ ':'G. ')+data.price:data[k]
+  result.innerHTML='<div class="ocr-grid"><section class="ocr-view"><div class="ocr-nav"><button type="button" class="paste" id="ocr-prev">Anterior</button><span id="ocr-page-label"></span><button type="button" class="paste" id="ocr-next">Siguiente</button></div><div class="ocr-frame" id="ocr-frame"></div><details><summary>Ver transcripción</summary><pre id="ocr-transcript"></pre></details></section><section class="suggest ocr-suggest"><p><b>Revisá y marcá los datos que querés aplicar.</b> Tocá o enfocá una sugerencia para ver su origen.</p>'+(found.conflicts.length?'<div class="note warn">Hay datos contradictorios ('+h(found.conflicts.map(k=>labels[k]||k).join(', '))+'). Cotejalos en el documento y completalos manualmente.</div>':'')+(keys.length?keys.map(k=>'<div class="tick"><input type="checkbox" id="ocr-'+h(k)+'" value="'+h(k)+'"><label for="ocr-'+h(k)+'"><strong>'+h(labels[k])+'</strong>'+h(display(found.fields,k))+'<small>Actual: '+h(a[k]?display(a,k):'sin completar')+'</small></label></div>').join(''):'<div class="note warn">No se detectaron datos para sugerir. Revisá la transcripción o completá los campos manualmente.</div>')+'<div class="err" id="ocr-pickerror" role="status"></div></section></div>'
+  $('ocr-prev').onclick=()=>{current--;showPage()};$('ocr-next').onclick=()=>{current++;showPage()}
+  result.querySelectorAll('.tick input').forEach(el=>{const highlight=()=>showPage(found.sources[el.value]);el.addEventListener('focus',highlight);el.addEventListener('click',()=>{highlight();$('ocr-pickerror').textContent=''})})
+  showPage();run.textContent='Aplicar selección';run.disabled=!keys.length
+ }
+ run.onclick=async()=>{
+  if(found){const chosen=Array.from(result.querySelectorAll('input:checked'),el=>el.value);if(!chosen.length){$('ocr-pickerror').textContent='Seleccioná al menos un dato.';return}applyVehicleSelection(found.fields,chosen);return}
+  const f=file.files[0];if(!f){status.textContent='Elegí un documento para escanear.';return}
+  if(f.size>16*1024*1024||!f.size){status.textContent='El archivo debe tener contenido y pesar como máximo 16 MiB.';return}
+  if(!/\.(pdf|png|jpe?g)$/i.test(f.name)){status.textContent='Elegí un archivo PDF, PNG o JPG.';return}
+  const n=++seq;request=new AbortController();run.disabled=true;status.textContent='Procesando el documento en este equipo. Esto puede tardar varios minutos.';result.replaceChildren()
+  try{
+   const resultPages=await scanDocument(f,request.signal)
+   if(!active||!modal.open||n!==seq)return
+   pages=resultPages;found=parseDocument(pages,parseVehicle);current=0;status.textContent='Lectura terminada. Comprobá los resultados con el documento.';run.disabled=false;review()
+  }catch(e){if(!active||!modal.open||n!==seq||e.name==='AbortError')return;status.textContent=e instanceof TypeError?'No se pudo conectar con el escáner local. Verificá que esté iniciado.':(e.message||'No se pudo procesar el documento.');run.disabled=false;run.textContent='Reintentar'}
+ }
+}
+
+export { allIssues, parseVehicle }

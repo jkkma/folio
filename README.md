@@ -1,6 +1,6 @@
 # Folio
 
-Prototipo en español para redactar actas de directorio sobre la compra de vehículos en Paraguay. Funciona sin conexión y genera un borrador editable en Word.
+Aplicación en español para redactar actas de directorio sobre la compra de vehículos en Paraguay y editar borradores de escrituras públicas. Funciona sin conexión y exporta documentos editables en Word.
 
 ## Probar el ejemplo
 
@@ -12,22 +12,58 @@ Descargá [Folio.html](./Folio.html) con el botón de descarga de GitHub y abril
 
 Para empezar de cero, elegí **Nueva acta**. Usá **Archivo → Guardar borrador** antes de cerrar y **Archivo → Abrir borrador** para retomar el trabajo.
 
+## Redactar una escritura
+
+Elegí **Escritura pública** en el selector de documentos. Completá el título, el número, el folio y el registro. Redactá la comparecencia, las cláusulas y el cierre en los campos correspondientes. Para destacar texto en el cuerpo, encerralo entre dos asteriscos a cada lado (`**texto**`). Revisá la vista previa y elegí **Descargar Word**. Podés guardar y abrir el borrador desde **Archivo**.
+
+Las actas y las escrituras se exportan en papel de 21,59 × 33,02 cm con márgenes simétricos e interlineado exacto de 27,8 pt, para 25 renglones por página completa. El texto usa Times New Roman de 12 pt en cursiva.
+
+## Escaneo local opcional
+
+La edición local usa PaddleOCR-VL-1.8 en la CPU para leer imágenes JPG o PNG y documentos PDF. Podés cotejar el texto con la imagen y elegir los datos del vehículo que quieras aplicar al acta. Admite archivos de hasta 16 MiB, PDF de hasta 5 páginas e imágenes de hasta 32 megapíxeles.
+
+En Linux x86-64 necesitás Python 3.12, `uv`, `curl` y el archivo `Folio.html` en la raíz del repositorio. Si cambiaste el código de la interfaz, compilalo con los pasos de [Desarrollo](#desarrollo). Ejecutá estos comandos desde la raíz del repositorio
+
+```sh
+uv venv --python 3.12 .venv
+uv pip install --python .venv/bin/python -r requirements-ocr.txt
+.venv/bin/python -m ocr.models
+./launch-folio
+```
+
+La instalación descarga unos 2,1 GB en modelos desde Hugging Face. Los archivos quedan en `~/.local/share/folio/models/` o en `$XDG_DATA_HOME/folio/models/` si configuraste esa variable. Si se interrumpe una descarga, repetí `.venv/bin/python -m ocr.models` para continuar. Una vez instalados, el escaneo funciona sin Internet.
+
+`./launch-folio` inicia Folio en `http://127.0.0.1:8765` y lo abre en el navegador predeterminado. La primera lectura incluye la carga de los modelos en memoria. Podés detener el servidor con **Ctrl+C** en la terminal desde la que se abrió.
+
+- En el acta, abrí **Vehículo → Escanear documento** y marcá las sugerencias que querés aplicar.
+- En **Escritura pública**, elegí **Escanear documento**. Revisá y corregí la transcripción, elegí en qué campo de la escritura querés incorporar el texto y seleccioná **Insertar texto**.
+
+En Linux Mint, agregá **Folio · Escaneo local** al menú de aplicaciones y al Escritorio con
+
+```sh
+./launch-folio --install-shortcuts
+```
+
+Los accesos apuntan a esta copia del repositorio. Si la movés, volvé a instalarlos desde su nueva ubicación. Si el puerto 8765 está ocupado, podés elegir otro con `--port 8766` al abrir Folio o instalar los accesos directos.
+
 ## Datos y alcance
 
-El ejemplo usa datos ficticios. La detección de datos usa reglas locales. La aplicación no se conecta a WhatsApp ni a servicios de inteligencia artificial. Los borradores se guardan en archivos JSON sin cifrar. Usá datos ficticios durante las pruebas y mantené los documentos de clientes fuera del repositorio.
+El ejemplo usa datos ficticios. Folio aplica reglas locales al texto pegado o reconocido y no se conecta a WhatsApp. El escaneo ocurre en la misma computadora. Folio mantiene en memoria el archivo y las imágenes de la revisión, y el servidor no registra el contenido de los documentos. Los borradores se guardan en archivos JSON sin cifrar. Usá datos ficticios durante las pruebas y mantené los documentos de clientes fuera del repositorio.
 
-La escribanía debe revisar el texto, las decisiones y las facultades de firma antes de utilizar el documento.
+Compará los datos detectados con el documento original, especialmente el chasis, la matrícula y los importes. La escribanía debe revisar el texto, las decisiones y las facultades de firma antes de utilizar el acta.
 
 ## Desarrollo
 
-Con Node.js 22 o posterior y npm, ejecutá en la raíz del repositorio
+Con Node.js 22.12 o posterior y npm, ejecutá en la raíz del repositorio
 
 ```sh
 npm ci
 npm run build
 ```
 
-El código de la aplicación está en `src/`. La compilación integra el código, los estilos, la ilustración, los íconos de Lucide y las fuentes en `Folio.html`. Las licencias de las fuentes y los íconos se incluyen al final de ese archivo. Si cambiás el código, volvé a generar el HTML y guardá ambos cambios en el mismo commit.
+La interfaz usa Vue, Vite y componentes de shadcn-vue. El código está en `src/`. La compilación integra el código, los estilos, la ilustración, los íconos de Lucide y las fuentes en `Folio.html`. Las licencias correspondientes se incluyen al final de ese archivo. Si cambiás el código, volvé a generar el HTML y guardá ambos cambios en el mismo commit.
+
+Usá `npm run dev` para trabajar en la interfaz. Para probar el escaneo con el servidor local, ejecutá `npm run build` y abrí la aplicación con `./launch-folio`.
 
 Para probar con Chromium y Playwright, ejecutá
 
@@ -36,4 +72,29 @@ npx playwright install chromium
 npm test
 ```
 
-Si ya tenés Chromium instalado, podés indicar su ruta con la variable de entorno `CHROMIUM_PATH`. Las pruebas verifican el flujo sin conexión, la revisión de sugerencias, las validaciones, las descargas, la reapertura de borradores y el diseño en distintos tamaños de pantalla. Los archivos de prueba quedan en `test-results/` y se excluyen de Git.
+Si ya tenés Chromium instalado, podés indicar su ruta con la variable de entorno `CHROMIUM_PATH`. Las pruebas verifican el flujo sin conexión, la detección y revisión de datos, las validaciones, las descargas, la reapertura de borradores y el diseño en distintos tamaños de pantalla. Usá `node tests/ocr.cjs` después de compilar para probar el diálogo de escaneo con una respuesta simulada. Los archivos de prueba quedan en `test-results/` y se excluyen de Git.
+
+Para comprobar los formatos y límites de archivos, el origen de las solicitudes y las respuestas de la API de escaneo, instalá las dependencias de OCR y ejecutá
+
+```sh
+uv pip install --python .venv/bin/python httpx
+.venv/bin/python -m unittest discover -s tests -p test_ocr.py
+```
+
+Con los modelos instalados, podés agregar una prueba de reconocimiento de datos ficticios en JPG y PDF
+
+```sh
+FOLIO_REAL_OCR=1 .venv/bin/python -m unittest discover -s tests -p test_ocr.py
+```
+
+Para probar el flujo completo de escaneo y exportación en el navegador, compilá la interfaz y dejá abierta la edición local en el puerto 8765
+
+```sh
+./launch-folio --no-open --port 8765
+```
+
+En otra terminal, ejecutá la prueba con Chromium y `unzip`. El reconocimiento en CPU puede tardar varios minutos.
+
+```sh
+node tests/real-ocr.cjs
+```

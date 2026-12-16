@@ -1,0 +1,17 @@
+@layer theme, base, components, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+@import "tw-animate-css";
+
+@theme inline {
+  --color-background: var(--white);
+  --color-foreground: var(--ink);
+  --color-primary: var(--wine);
+  --color-primary-foreground: var(--white);
+  --color-border: var(--line);
+  --color-accent: var(--wash);
+  --color-accent-foreground: var(--wine);
+  --color-popover: var(--white);
+  --color-popover-foreground: var(--ink);
+  --color-ring: var(--wine);
+}
