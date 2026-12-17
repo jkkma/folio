@@ -1,0 +1,14 @@
+**
+!requirements-ocr-gpu.txt
+!ocr/
+ocr/*
+!ocr/document.py
+!ocr/models.py
+!ocr/reader.py
+!ocr/remote.py
+!ocr/worker.py
+!tests/
+tests/*
+!tests/__init__.py
+!tests/benchmark_ocr.py
+!tests/vehicle_invoice.py

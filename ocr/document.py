@@ -6,7 +6,6 @@ from io import BytesIO
 from math import isfinite
 
 from PIL import Image, ImageOps, UnidentifiedImageError
-import pypdfium2 as pdfium
 
 
 MAX_BYTES = 16 * 1024 * 1024
@@ -41,6 +40,8 @@ def image_pages(data):
 
 
 def pdf_pages(data):
+    import pypdfium2 as pdfium
+
     try:
         pdf = pdfium.PdfDocument(data)
         try:
@@ -125,7 +126,7 @@ def block_bbox(raw, width, height):
     return bounds if bounds[0] < bounds[2] and bounds[1] < bounds[3] else None
 
 
-def page_result(image, result):
+def page_blocks(image, result):
     blocks = []
     for block in result["parsing_res_list"]:
         text = block.content or ""
@@ -140,6 +141,11 @@ def page_result(image, result):
                 "text": text,
                 "bbox": block_bbox(block.bbox, image.width, image.height),
             })
+    return blocks
+
+
+def reviewed_page(image, blocks):
+    """Build the preview next to the document, even when recognition runs elsewhere."""
     stream = BytesIO()
     image.save(stream, format="JPEG", quality=90)
     return {
@@ -148,3 +154,7 @@ def page_result(image, result):
         "height": image.height,
         "blocks": blocks,
     }
+
+
+def page_result(image, result):
+    return reviewed_page(image, page_blocks(image, result))

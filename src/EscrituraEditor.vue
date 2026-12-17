@@ -2,6 +2,7 @@
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import Icon from './components/Icon.vue'
 import EscrituraScan from './components/EscrituraScan.vue'
+import { cloudOcr, draftNotice, scanNotice } from './ocr-transport.js'
 import { Button } from '@/components/ui/button'
 import { makeWord } from './word.js'
 
@@ -179,7 +180,7 @@ function command(key) {
     applyDraft(blank())
     note.value = ''
   })
-  if (key === 'local') showPrompt('Cómo usar el editor de escrituras', 'Redactá la escritura y comprobá el texto en la vista previa. Guardá el borrador para seguir editándolo en Folio o descargá una copia editable en Word.', 'Cerrar')
+  if (key === 'local') showPrompt('Cómo usar el editor de escrituras', 'Redactá la escritura y comprobá el texto en la vista previa. Guardá el borrador para seguir editándolo en Folio o descargá una copia editable en Word.' + (cloudOcr ? ' ' + scanNotice : ''), 'Cerrar')
 }
 
 function beforeUnload(event) {
@@ -250,7 +251,7 @@ defineExpose({ command })
         </div>
       </section>
     </div>
-    <div class="footnote"><Icon name="LockKeyhole" /><span>Los datos no se envían a internet. Para retomarlos, usá <b>Archivo → Guardar borrador</b>.</span></div>
+    <div class="footnote"><Icon name="LockKeyhole" /><span>{{ draftNotice }} <b>Archivo → Guardar borrador</b>.</span></div>
     <input ref="file" type="file" hidden accept=".json,application/json" data-escritura-file @change="readDraft" />
     <dialog ref="prompt" aria-labelledby="escritura-dialog-title" @close="confirmedAction = null">
       <div v-if="dialogText" class="escritura-dialog">

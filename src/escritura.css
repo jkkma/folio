@@ -157,3 +157,7 @@ body.full .folio-modes {
   .escritura-preview, .escritura-desk { padding: 0; background: white; box-shadow: none; }
   .escritura-paper { padding: 0; box-shadow: none; font-size: 12pt; }
 }
+
+.escritura-scan-frame{position:relative;line-height:0}.escritura-scan-frame img{width:100%;height:auto;max-height:none}.escritura-scan-frame span{position:absolute;border:3px solid #a11f45;background:#ffd85d55;pointer-events:none}.escritura-scan-source details{margin-top:12px}.escritura-scan-source summary{cursor:pointer;color:var(--wine);font-weight:600}.escritura-blocks{display:grid;gap:6px;max-height:180px;overflow:auto}.escritura-blocks button{text-align:left;overflow-wrap:anywhere}.escritura-blocks button:disabled{opacity:.6}
+
+.escritura-bold-actions{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:8px 0}.escritura-bold-actions .btn{font-size:13px}.escritura-bold-actions .btn:disabled{opacity:.55}

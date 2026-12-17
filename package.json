@@ -5,7 +5,7 @@
   "description": "Actas de directorio para la compra de vehículos en Paraguay",
   "scripts": {
     "build": "vite build && node build.cjs",
-    "test": "npm run build && node --test tests/vehicle.test.cjs tests/escritura.cjs && node tests/word.cjs && node tests/verify.cjs && node tests/ocr.cjs",
+    "test": "npm run build && node --test tests/vehicle.test.cjs tests/photo-quality.test.cjs tests/ocr-bold.test.cjs tests/ocr-format.test.mjs tests/ocr-bold-ui.cjs tests/escritura.cjs && node tests/word.cjs && node tests/verify.cjs && node tests/ocr.cjs",
     "dev": "vite"
   },
   "devDependencies": {

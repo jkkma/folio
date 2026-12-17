@@ -1,4 +1,6 @@
-import { scanDocument } from './ocr-transport.js'
+import { checkPhotoQuality } from './photo-quality.js'
+import { qualityMessage } from './quality-message.js'
+import { cloudOcr, scanDocument, scanNotice } from './ocr-transport.js'
 import { documentSteps } from './shell-state.js'
 import { parseDocument } from './vehicle.js'
 import { makeWord } from './word.js'
@@ -362,7 +364,7 @@ document.addEventListener('click',e=>{
  case 'paste':messageIntake();break
  case 'ocr':documentIntake();break
  case 'open':$('draftfile').click();break
- case 'local':dialog('Cómo usar Folio','<div class="msg"><p><b>Probá con el ejemplo.</b> Los datos iniciales son ficticios. Cambiá cualquier campo y mirá la vista previa. El ejemplo mantiene su marca al exportar.</p><p><b>Para empezar en blanco</b>, elegí Nueva acta. Podés avanzar aunque falten datos y ver los pendientes en Revisión. Folio usa una plantilla local. La edición opcional con escaneo procesa documentos en este equipo mediante IA local.</p><p><b>Escanear documentos:</b> iniciá la edición local con OCR siguiendo las instrucciones del proyecto. En Vehículo, elegí Escanear documento y revisá cada sugerencia antes de aplicarla. Las imágenes y la transcripción no se guardan en el borrador.</p><p><b>Para seguir después</b>, guardá un borrador .json y abrilo desde Archivo. Al cerrar o recargar esta página se pierden los cambios sin guardar. Guardá el archivo en una carpeta privada, ya que no está cifrado.</p><p><b>Descargar Word</b> crea una copia editable. Los cambios que hagas en Word no vuelven a Folio. Todo documento requiere revisión profesional.</p></div>',button('Entendido','close','primary'));break
+ case 'local':dialog('Cómo usar Folio','<div class="msg"><p><b>Probá con el ejemplo.</b> Los datos iniciales son ficticios. Cambiá cualquier campo y mirá la vista previa. El ejemplo mantiene su marca al exportar.</p><p><b>Para empezar en blanco</b>, elegí Nueva acta. Podés avanzar aunque falten datos y ver los pendientes en Revisión. Folio usa una plantilla local. '+(cloudOcr?scanNotice:'La edición opcional con escaneo procesa documentos en este equipo mediante IA local.')+'</p><p><b>Escanear documentos:</b> '+(cloudOcr?'la PC de la oficina debe estar encendida.':'iniciá la edición local con OCR siguiendo las instrucciones del proyecto.')+' En Vehículo, elegí Escanear documento y revisá cada sugerencia antes de aplicarla. Las imágenes y la transcripción no se guardan en el borrador.</p><p><b>Para seguir después</b>, guardá un borrador .json y abrilo desde Archivo. Al cerrar o recargar esta página se pierden los cambios sin guardar. Guardá el archivo en una carpeta privada, ya que no está cifrado.</p><p><b>Descargar Word</b> crea una copia editable. Los cambios que hagas en Word no vuelven a Folio. Todo documento requiere revisión profesional.</p></div>',button('Entendido','close','primary'));break
  case 'jump':go(+b.dataset.step);break
  case 'review':closeDialog();if(document.body.classList.contains('full'))expand();go(4);break
  case 'back':step?go(step-1):save();break
@@ -453,13 +455,13 @@ function applyVehicleSelection(found,chosen){
 }
 
 function documentIntake(){
- dialog('Escanear documento','<p class="helper">Elegí una imagen JPG o PNG, o un PDF de hasta 5 páginas (máximo 16 MiB). El reconocimiento se realiza en este equipo. Revisá el documento y seleccioná los datos que quieras usar.</p><label class="fieldname" for="ocr-file">Documento del vehículo</label><input id="ocr-file" type="file" accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg"><div id="ocr-status" role="status" aria-live="polite"></div><div id="ocr-result"></div>',button('Cancelar','close')+'<button type="button" class="btn primary" id="ocr-run">Escanear</button>')
+ dialog('Escanear documento','<p class="helper">Elegí una imagen JPG o PNG, o un PDF de hasta 5 páginas (máximo 16 MiB). '+scanNotice+' Revisá el documento y seleccioná los datos que quieras usar.</p><label class="fieldname" for="ocr-file">Documento del vehículo</label><input id="ocr-file" type="file" accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg"><div id="ocr-quality" role="status" aria-live="polite"></div><div id="ocr-status" role="status" aria-live="polite"></div><div id="ocr-result"></div>',button('Cancelar','close')+'<button type="button" class="btn primary" id="ocr-run">Escanear</button>')
  const modal=$('modal'),file=$('ocr-file'),status=$('ocr-status'),result=$('ocr-result'),run=$('ocr-run')
- let request=null,active=true,seq=0,pages=[],found=null,current=0
+ let request=null,active=true,seq=0,pages=[],found=null,current=0,quality=Promise.resolve()
  modal.classList.add('ocr-dialog')
  const cleanup=()=>{active=false;seq++;request?.abort();pages=[];found=null;modal.classList.remove('ocr-dialog');modal.removeEventListener('close',cleanup)}
  modal.addEventListener('close',cleanup)
- file.onchange=()=>{seq++;request?.abort();request=null;pages=[];found=null;result.replaceChildren();status.textContent='';run.disabled=false;run.textContent='Escanear'}
+ file.onchange=()=>{seq++;request?.abort();request=null;pages=[];found=null;result.replaceChildren();status.textContent='';$('ocr-quality').textContent='';run.disabled=false;run.textContent='Escanear';const selected=file.files[0];quality=selected?Promise.resolve().then(()=>checkPhotoQuality(selected)).then(codes=>{if(active&&file.files[0]===selected)$('ocr-quality').textContent=qualityMessage(codes)}).catch(()=>{}):Promise.resolve()}
  function showPage(source){
   if(source&&Number.isInteger(source.page)&&pages[source.page])current=source.page
   const p=pages[current], frame=$('ocr-frame');if(!p||!frame)return
@@ -467,16 +469,17 @@ function documentIntake(){
   $('ocr-prev').disabled=current===0;$('ocr-next').disabled=current===pages.length-1
   frame.innerHTML='<img alt="Página '+(current+1)+' del documento" src="'+h(p.image)+'"><span id="ocr-highlight" hidden></span>'
   const box=source&&source.page===current&&p.blocks[source.block]?.bbox,mark=$('ocr-highlight')
-  if(Array.isArray(box)&&box.length===4&&box.every(Number.isFinite)&&p.width>0&&p.height>0){
+  if(Array.isArray(box)&&box.length===4&&box.every(Number.isFinite)&&box[0]>=0&&box[1]>=0&&box[2]>box[0]&&box[3]>box[1]&&box[2]<=p.width&&box[3]<=p.height&&p.width>0&&p.height>0){
    const [x0,y0,x1,y1]=box;Object.assign(mark.style,{left:Math.max(0,x0/p.width*100)+'%',top:Math.max(0,y0/p.height*100)+'%',width:Math.max(0,Math.min(100,x1/p.width*100)-Math.max(0,x0/p.width*100))+'%',height:Math.max(0,Math.min(100,y1/p.height*100)-Math.max(0,y0/p.height*100))+'%'});mark.hidden=false
   }
   $('ocr-transcript').textContent=p.blocks.map(b=>b.text).join('\n')||'Sin texto reconocido en esta página.'
  }
  function review(){
   const keys=Object.keys(found.fields).filter(k=>k!=='currency'&&labels[k]);const display=(data,k)=>k==='price'&&data.price?(data.currency==='USD'?'US$ ':'G. ')+data.price:data[k]
-  result.innerHTML='<div class="ocr-grid"><section class="ocr-view"><div class="ocr-nav"><button type="button" class="paste" id="ocr-prev">Anterior</button><span id="ocr-page-label"></span><button type="button" class="paste" id="ocr-next">Siguiente</button></div><div class="ocr-frame" id="ocr-frame"></div><details><summary>Ver transcripción</summary><pre id="ocr-transcript"></pre></details></section><section class="suggest ocr-suggest"><p><b>Revisá y marcá los datos que querés aplicar.</b> Tocá o enfocá una sugerencia para ver su origen.</p>'+(found.conflicts.length?'<div class="note warn">Hay datos contradictorios ('+h(found.conflicts.map(k=>labels[k]||k).join(', '))+'). Cotejalos en el documento y completalos manualmente.</div>':'')+(keys.length?keys.map(k=>'<div class="tick"><input type="checkbox" id="ocr-'+h(k)+'" value="'+h(k)+'"><label for="ocr-'+h(k)+'"><strong>'+h(labels[k])+'</strong>'+h(display(found.fields,k))+'<small>Actual: '+h(a[k]?display(a,k):'sin completar')+'</small></label></div>').join(''):'<div class="note warn">No se detectaron datos para sugerir. Revisá la transcripción o completá los campos manualmente.</div>')+'<div class="err" id="ocr-pickerror" role="status"></div></section></div>'
+  result.innerHTML='<div class="ocr-grid"><section class="ocr-view"><div class="ocr-nav"><button type="button" class="paste" id="ocr-prev">Anterior</button><span id="ocr-page-label"></span><button type="button" class="paste" id="ocr-next">Siguiente</button></div><div class="ocr-frame" id="ocr-frame"></div><details><summary>Ver transcripción</summary><pre id="ocr-transcript"></pre></details></section><section class="suggest ocr-suggest"><p><b>Revisá y marcá los datos que querés aplicar.</b> Usá «Ver en el documento» para ubicar cada dato disponible.</p>'+(found.conflicts.length?'<div class="note warn">Hay datos contradictorios ('+h(found.conflicts.map(k=>labels[k]||k).join(', '))+'). Cotejalos en el documento y completalos manualmente.</div>':'')+(keys.length?keys.map(k=>'<div class="tick"><input type="checkbox" id="ocr-'+h(k)+'" value="'+h(k)+'"><label for="ocr-'+h(k)+'"><strong>'+h(labels[k])+'</strong>'+h(display(found.fields,k))+'<small>Actual: '+h(a[k]?display(a,k):'sin completar')+'</small></label><button type="button" class="ocr-source paste" aria-label="Ver '+h(labels[k])+' en el documento" data-source="'+h(k)+'">Ver en el documento</button></div>').join(''):'<div class="note warn">No se detectaron datos para sugerir. Revisá la transcripción o completá los campos manualmente.</div>')+'<div class="err" id="ocr-pickerror" role="status"></div></section></div>'
   $('ocr-prev').onclick=()=>{current--;showPage()};$('ocr-next').onclick=()=>{current++;showPage()}
-  result.querySelectorAll('.tick input').forEach(el=>{const highlight=()=>showPage(found.sources[el.value]);el.addEventListener('focus',highlight);el.addEventListener('click',()=>{highlight();$('ocr-pickerror').textContent=''})})
+  result.querySelectorAll('.ocr-source').forEach(el=>{const source=found.sources[el.dataset.source],p=pages[source?.page],box=p?.blocks[source?.block]?.bbox;const valid=Array.isArray(box)&&box.length===4&&box.every(Number.isFinite)&&p.width>0&&p.height>0&&box[0]>=0&&box[1]>=0&&box[2]>box[0]&&box[3]>box[1]&&box[2]<=p.width&&box[3]<=p.height;if(!valid){el.disabled=true;el.textContent='Ubicación no disponible'}else el.onclick=()=>showPage(source)})
+  result.querySelectorAll('.tick input').forEach(el=>el.addEventListener('change',()=>{$('ocr-pickerror').textContent=''}))
   showPage();run.textContent='Aplicar selección';run.disabled=!keys.length
  }
  run.onclick=async()=>{
@@ -484,7 +487,7 @@ function documentIntake(){
   const f=file.files[0];if(!f){status.textContent='Elegí un documento para escanear.';return}
   if(f.size>16*1024*1024||!f.size){status.textContent='El archivo debe tener contenido y pesar como máximo 16 MiB.';return}
   if(!/\.(pdf|png|jpe?g)$/i.test(f.name)){status.textContent='Elegí un archivo PDF, PNG o JPG.';return}
-  const n=++seq;request=new AbortController();run.disabled=true;status.textContent='Procesando el documento en este equipo. Esto puede tardar varios minutos.';result.replaceChildren()
+  const n=++seq;run.disabled=true;status.textContent='Comprobando la imagen en este equipo…';await Promise.race([quality,new Promise(resolve=>setTimeout(resolve,3000))]);if(!active||!modal.open||n!==seq)return;request=new AbortController();status.textContent=cloudOcr?'Procesando el documento. Esto puede tardar varios minutos.':'Procesando el documento en este equipo. Esto puede tardar varios minutos.';result.replaceChildren()
   try{
    const resultPages=await scanDocument(f,request.signal)
    if(!active||!modal.open||n!==seq)return

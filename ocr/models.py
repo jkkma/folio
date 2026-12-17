@@ -61,8 +61,12 @@ def file_size(path):
 
 
 def checksum(path):
+    # Some official GPU images still use Python 3.10, before hashlib.file_digest.
+    digest = hashlib.sha256()
     with path.open("rb") as stream:
-        return hashlib.file_digest(stream, "sha256").hexdigest()
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
 def download(name, filename, size, sha256=None):

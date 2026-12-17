@@ -6,6 +6,7 @@ import EscrituraEditor from './EscrituraEditor.vue'
 import { Button } from '@/components/ui/button'
 import car from './car.svg?raw'
 import { documentSteps } from './shell-state.js'
+import { cloudOcr, draftNotice } from './ocr-transport.js'
 
 const mode = ref('acta')
 const escritura = ref(null)
@@ -24,7 +25,7 @@ async function selectMode(value) {
    <div class="brand"><svg aria-hidden="true" viewBox="0 0 38 42" fill="currentColor"><path d="M4 6.7 31.5 1 28 6.6 8 11v26l-4 2.5z"/><path d="M10.7 13 35 7.8l-4.2 6.5-13.3 2.9v5.2l12.1-2.6-4.3 6.5-7.8 1.7v8.4l-6.8 4.1z"/></svg><span>Fol<span class="brand-io">io</span></span></div>
    <span class="brandtail">{{ mode === 'acta' ? 'Actas de directorio' : 'Escrituras públicas' }}</span>
    <div class="tools">
-    <Button variant="ghost" class="textbtn local" type="button" :data-act="mode === 'acta' ? 'local' : undefined" title="Privacidad y uso sin conexión" @click="mode === 'escritura' && escrituraCommand('local')"><Icon name="ShieldCheck" /><span>Solo en este equipo</span></Button>
+    <Button variant="ghost" class="textbtn local" type="button" :data-act="mode === 'acta' ? 'local' : undefined" :title="cloudOcr ? 'Privacidad del escaneo y los borradores' : 'Privacidad y uso sin conexión'" @click="mode === 'escritura' && escrituraCommand('local')"><Icon name="ShieldCheck" /><span>{{ cloudOcr ? 'Escaneo con Runpod' : 'Solo en este equipo' }}</span></Button>
     <FileMenu :escritura="mode === 'escritura'" @command="escrituraCommand" />
     <Button variant="outline" class="btn outline new" type="button" :data-act="mode === 'acta' ? 'new' : undefined" @click="mode === 'escritura' && escrituraCommand('new')"><Icon name="Plus" />{{ mode === 'acta' ? 'Nueva acta' : 'Nueva escritura' }}</Button>
    </div></div>
@@ -80,7 +81,7 @@ async function selectMode(value) {
      <div class="mobiletools"><Button variant="outline" type="button" class="btn outline" data-act="copy"><Icon name="Copy" />Copiar</Button><Button variant="default" type="button" class="btn primary" data-act="doc"><Icon name="Download" />Descargar Word</Button></div>
     </section>
    </div>
-   <div class="footnote"><Icon name="LockKeyhole" /> <span>Los datos no se envían a internet. Para retomarlos, usá <b>Archivo → Guardar borrador</b>.</span></div>
+   <div class="footnote"><Icon name="LockKeyhole" /> <span>{{ draftNotice }} <b>Archivo → Guardar borrador</b>.</span></div>
   </div>
   <div class="mobilebar"><Button variant="outline" type="button" class="btn outline" data-act="expand"><Icon name="Eye" />Vista previa</Button><Button variant="default" type="button" class="btn primary" data-act="doc"><Icon name="Download" />Descargar Word</Button></div>
   </div>

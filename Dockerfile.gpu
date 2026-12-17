@@ -1,0 +1,15 @@
+FROM python:3.12-slim-bookworm
+ENV XDG_DATA_HOME=/opt/folio/data PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 \
+    PORT=8000 PORT_HEALTH=8000 CUDA_MODULE_LOADING=EAGER
+WORKDIR /opt/folio
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates curl libgl1 libglib2.0-0 libgomp1 && rm -rf /var/lib/apt/lists/*
+COPY requirements-ocr-gpu.txt ./
+RUN python -m pip install paddlepaddle-gpu==3.3.1 -i https://www.paddlepaddle.org.cn/packages/stable/cu126/ \
+    && python -m pip install -r requirements-ocr-gpu.txt && python -m pip check
+COPY ocr/models.py ocr/
+RUN python -m ocr.models
+COPY ocr/document.py ocr/reader.py ocr/remote.py ocr/worker.py ocr/
+COPY tests/__init__.py tests/benchmark_ocr.py tests/vehicle_invoice.py tests/
+EXPOSE 8000
+CMD ["python", "-m", "ocr.worker"]

@@ -11,13 +11,17 @@ const pixel =
   "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////2wBDAf//////////////////////////////////////////////////////////////////////////////////////wAARCAABAAEDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAX/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIQAxAAAAGwB//EABQQAQAAAAAAAAAAAAAAAAAAACD/2gAIAQEAAQUCJP/EABQRAQAAAAAAAAAAAAAAAAAAACD/2gAIAQMBAT8BJP/EABQRAQAAAAAAAAAAAAAAAAAAACD/2gAIAQIBAT8BJP/EABQQAQAAAAAAAAAAAAAAAAAAACD/2gAIAQEABj8CJP/EABQQAQAAAAAAAAAAAAAAAAAAACD/2gAIAQEAAT8hJP/aAAwDAQACAAMAAAAQH//EABQRAQAAAAAAAAAAAAAAAAAAACD/2gAIAQMBAT8QJP/EABQRAQAAAAAAAAAAAAAAAAAAACD/2gAIAQIBAT8QJP/EABQQAQAAAAAAAAAAAAAAAAAAACD/2gAIAQEAAT8QJP/Z";
 let mode = "ok",
   requests = 0;
+const remoteHeaders = [];
 const server = http.createServer((req, res) => {
   if (req.method === "GET") {
     res.setHeader("Content-Type", "text/html");
-    res.end(html);
+    res.end(req.url === "/office"
+      ? html.replace('data-ocr="true"', 'data-ocr="true" data-ocr-provider="runpod"')
+      : html);
     return;
   }
   requests++;
+  remoteHeaders.push(req.headers["x-folio-remote"]);
   req.resume();
   req.on("end", () => {
     const reply = () => {
@@ -34,6 +38,7 @@ const server = http.createServer((req, res) => {
               { text: "Marca: Nissan", bbox: [10, 10, 70, 30] },
               { text: "Modelo: Frontier", bbox: [10, 40, 90, 60] },
               { text: "Precio: G. 195.000.000", bbox: [10, 70, 90, 90] },
+              { text: "Chapa: ABC123", bbox: null },
             ];
       res.end(
         JSON.stringify({
@@ -48,7 +53,7 @@ const server = http.createServer((req, res) => {
               image: "data:image/jpeg;base64," + pixel,
               width: 100,
               height: 100,
-              blocks: [],
+              blocks: mode === "empty" ? [] : [{ text: "Chasis: ABC123456", bbox: [20, 30, 80, 50] }],
             },
           ],
         }),
@@ -83,7 +88,20 @@ const server = http.createServer((req, res) => {
             mimeType: "image/png",
             buffer: Buffer.from("ficcion"),
           });
+      const clipped = await page.evaluate(() => {
+        const canvas = document.createElement('canvas'); canvas.width = 720; canvas.height = 960;
+        const ctx = canvas.getContext('2d'); ctx.fillStyle = '#f5f5f5'; ctx.fillRect(0, 0, 720, 960);
+        ctx.fillStyle = '#222';
+        for (let i = 0; i < 18; i++) ctx.fillRect(0, 150 + i * 26, 10, 4);
+        return canvas.toDataURL('image/png').split(',')[1];
+      });
+      await page.locator('#ocr-file').setInputFiles({ name: 'cortada.png', mimeType: 'image/png', buffer: Buffer.from(clipped, 'base64') });
+      await page.getByText(/bordes posiblemente cortados/).waitFor();
+      mode = "error";
+      await page.locator("#ocr-run").click();
+      await page.getByText("Error ficticio").waitFor();
       await upload();
+      assert.equal(await page.locator('#ocr-quality').innerText(), '');
       mode = "error";
       await page.locator("#ocr-run").click();
       await page.getByText("Error ficticio").waitFor();
@@ -101,12 +119,16 @@ const server = http.createServer((req, res) => {
         await page.locator("#ocr-pickerror").innerText(),
         /Seleccioná/,
       );
-      await page.locator("#ocr-make").focus();
-      assert.equal(await page.locator("#ocr-highlight").isVisible(), true);
-      await page.locator("#ocr-next").click();
+      assert.equal(await page.locator('[data-source="plate"]').isDisabled(), true);
+      await page.locator('[data-source="vin"]').click();
       assert.match(await page.locator("#ocr-page-label").innerText(), /2 de 2/);
-      await page.locator("#ocr-make").check();
+      assert.equal(await page.locator("#ocr-vin").isChecked(), false);
+      assert.equal(await page.locator("#ocr-highlight").evaluate(e => e.style.left), "20%");
+      await page.locator('[data-source="make"]').click();
       assert.match(await page.locator("#ocr-page-label").innerText(), /1 de 2/);
+      assert.equal(await page.locator("#ocr-highlight").evaluate(e => e.style.left), "10%");
+      assert.equal(await page.locator("#ocr-make").isChecked(), false);
+      await page.locator("#ocr-make").check();
       assert.equal(
         await page
           .locator("#modal")
@@ -142,6 +164,29 @@ const server = http.createServer((req, res) => {
       assert.deepEqual(errors, []);
       await page.close();
     }
+    assert.ok(remoteHeaders.every(value => value === undefined));
+    const office = await browser.newPage();
+    await office.goto("http://127.0.0.1:" + server.address().port + "/office");
+    const fixture = { name: "ficcion.png", mimeType: "image/png", buffer: Buffer.from("ficcion") };
+    mode = "ok";
+    await office.locator("#steps button").nth(2).click();
+    await office.locator("[data-act=ocr]").click();
+    assert.match(await office.locator("#modal").innerText(), /Runpod.*cada página/);
+    assert.doesNotMatch(await office.locator("body").innerText(), /no se envían a internet/i);
+    await office.locator("#ocr-file").setInputFiles(fixture);
+    await office.locator("#ocr-run").click();
+    await office.locator("#ocr-make").waitFor();
+    await office.locator("#modal .x").click();
+    await office.getByRole("button", { name: "Escritura pública", exact: true }).click();
+    await office.getByRole("button", { name: "Escanear documento", exact: true }).click();
+    const dialog = office.locator("dialog.escritura-scan");
+    assert.match(await dialog.innerText(), /Runpod.*cada página/);
+    assert.doesNotMatch(await office.locator("body").innerText(), /no se envían a internet/i);
+    await office.locator("#escritura-scan-file").setInputFiles(fixture);
+    await dialog.getByRole("button", { name: "Escanear", exact: true }).click();
+    await office.locator("#escritura-transcript").waitFor();
+    assert.deepEqual(remoteHeaders.slice(-2), ["1", "1"]);
+    await office.close();
     console.log("OCR browser tests passed; requests:", requests);
   } finally {
     await browser.close();

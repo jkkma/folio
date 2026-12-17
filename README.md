@@ -38,6 +38,12 @@ La instalación descarga unos 2,1 GB en modelos desde Hugging Face. Los archivos
 - En el acta, abrí **Vehículo → Escanear documento** y marcá las sugerencias que querés aplicar.
 - En **Escritura pública**, elegí **Escanear documento**. Revisá y corregí la transcripción, elegí en qué campo de la escritura querés incorporar el texto y seleccioná **Insertar texto**.
 
+Al elegir una foto JPG o PNG, el navegador comprueba localmente si hay poca nitidez, reflejos o bordes que podrían estar cortados. Estos avisos son orientativos y no bloquean el escaneo. No se aplican a PDF.
+
+Para cotejar un dato sugerido del vehículo, usá **Ver en el documento**. En una escritura, abrí **Ubicar texto de esta página** y elegí el fragmento original. Folio resalta el bloque de texto en su página cuando el OCR devuelve coordenadas válidas. La transcripción que editaste puede diferir del bloque reconocido.
+
+Al transcribir una escritura, el navegador analiza la vista previa y marca las posibles negritas con `**asteriscos dobles**`. Las marcas son sugerencias. Podés elegir **Quitar negritas sugeridas** o **Volver a agregar negritas** antes de editar. Si ya corregiste el texto, ajustá los asteriscos directamente para conservar tus cambios. Compará siempre las palabras y el formato con el documento original.
+
 En Linux Mint, agregá **Folio · Escaneo local** al menú de aplicaciones y al Escritorio con
 
 ```sh
@@ -46,9 +52,15 @@ En Linux Mint, agregá **Folio · Escaneo local** al menú de aplicaciones y al 
 
 Los accesos apuntan a esta copia del repositorio. Si la movés, volvé a instalarlos desde su nueva ubicación. Si el puerto 8765 está ocupado, podés elegir otro con `--port 8766` al abrir Folio o instalar los accesos directos.
 
+### Escaneo opcional con Runpod
+
+**La instalación normal procesa los documentos localmente.** En una instalación de oficina configurada para Runpod, el editor muestra **Escaneo con Runpod** y los dos diálogos de escaneo avisan que se enviará una imagen completa de cada página por internet. Eso incluye firmas y datos personales. Si falla el servicio externo, el servidor de la oficina intenta hacer el reconocimiento en su CPU.
+
+La [guía de Runpod](ocr/RUNPOD.md) explica cómo funciona la conexión, cómo resguardar las claves, qué consume saldo y cómo comprobar el reconocimiento con una factura ficticia.
+
 ## Datos y alcance
 
-El ejemplo usa datos ficticios. Folio aplica reglas locales al texto pegado o reconocido y no se conecta a WhatsApp. El escaneo ocurre en la misma computadora. Folio mantiene en memoria el archivo y las imágenes de la revisión, y el servidor no registra el contenido de los documentos. Los borradores se guardan en archivos JSON sin cifrar. Usá datos ficticios durante las pruebas y mantené los documentos de clientes fuera del repositorio.
+El ejemplo usa datos ficticios. Folio aplica reglas locales al texto pegado o reconocido y no se conecta a WhatsApp. Folio mantiene en memoria el archivo y las imágenes de la revisión, y el servidor no registra el contenido de los documentos. Los borradores se guardan en archivos JSON sin cifrar. Usá datos ficticios durante las pruebas y mantené los documentos de clientes fuera del repositorio.
 
 Compará los datos detectados con el documento original, especialmente el chasis, la matrícula y los importes. La escribanía debe revisar el texto, las decisiones y las facultades de firma antes de utilizar el acta.
 

@@ -1,5 +1,4 @@
 from concurrent.futures import ThreadPoolExecutor
-from io import BytesIO
 import os
 from threading import Event, get_ident
 from types import SimpleNamespace
@@ -7,37 +6,15 @@ import unittest
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image
 
 from ocr.document import MAX_BYTES, DocumentError, decode_pages, page_result
 from ocr.server import Reader, create_app
+from tests.vehicle_invoice import encoded, vehicle_sheet
 
 
 URL = "http://127.0.0.1:8765"
 OCR_HEADERS = {"Content-Type": "application/octet-stream", "X-Folio-OCR": "1", "Origin": URL}
-
-
-def encoded(image, format, **options):
-    stream = BytesIO()
-    image.save(stream, format=format, **options)
-    return stream.getvalue()
-
-
-def vehicle_sheet():
-    lines = [
-        "FACTURA PROFORMA",
-        "Vehículo: Toyota Hilux",
-        "Año: 2025",
-        "Chasis: JTFABCD47P0123456",
-        "Color: Blanco",
-        "Precio total: USD 45.000",
-    ]
-    image = Image.new("RGB", (1000, 650), "#fcfbf4")
-    draw = ImageDraw.Draw(image)
-    font = ImageFont.load_default(size=42)
-    for index, line in enumerate(lines):
-        draw.text((65, 63 + index * 83), line, font=font, fill="#232629")
-    return image
 
 
 class DocumentsTest(unittest.TestCase):

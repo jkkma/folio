@@ -1,0 +1,7 @@
+paddleocr[doc-parser]==3.8.0
+fastapi>=0.115,<1
+uvicorn>=0.34,<1
+pillow==13.0.0
+pypdfium2==5.15.2
+numpy>=2,<3
+httpx>=0.28,<1

@@ -141,7 +141,7 @@ test('local escritura OCR lets the user review and append a transcription', asyn
     request.resume()
     request.on('end', () => {
       const pages = ['Texto ficticio de la primera página.', 'Texto ficticio de la segunda página.']
-        .map(text => ({ image: jpeg, width: 100, height: 100, blocks: [{ text, bbox: null }] }))
+        .map((text, index) => ({ image: jpeg, width: 100, height: 100, blocks: [{ text, bbox: index ? null : [10, 20, 80, 40] }] }))
       response.setHeader('Content-Type', 'application/json')
       response.end(JSON.stringify({ pages }))
     })
@@ -159,13 +159,30 @@ test('local escritura OCR lets the user review and append a transcription', asyn
       const closing = page.locator('#escritura-closing')
       await clauses.fill('Cláusula previamente redactada.-')
       await page.getByRole('button', { name: 'Escanear documento', exact: true }).click()
+      const clipped = await page.evaluate(() => {
+        const canvas = document.createElement('canvas'); canvas.width = 720; canvas.height = 960
+        const ctx = canvas.getContext('2d'); ctx.fillStyle = '#f5f5f5'; ctx.fillRect(0, 0, 720, 960)
+        ctx.fillStyle = '#222'
+        for (let i = 0; i < 18; i++) ctx.fillRect(0, 150 + i * 26, 10, 4)
+        return canvas.toDataURL('image/png').split(',')[1]
+      })
+      await page.locator('#escritura-scan-file').setInputFiles({ name: 'cortada.png', mimeType: 'image/png', buffer: Buffer.from(clipped, 'base64') })
+      await page.getByText(/bordes posiblemente cortados/).waitFor()
+      await page.getByRole('button', { name: 'Escanear', exact: true }).click()
+      await page.locator('#escritura-transcript').waitFor()
       await page.locator('#escritura-scan-file').setInputFiles({ name: 'ficcion.png', mimeType: 'image/png', buffer: Buffer.from('ficcion') })
       await page.getByRole('button', { name: 'Escanear', exact: true }).click()
       const transcript = page.locator('#escritura-transcript')
       await transcript.waitFor()
       assert.match(await transcript.inputValue(), /primera página.*\n\n.*segunda página/s)
+      await page.getByText('Ubicar texto de esta página').click()
+      await page.getByRole('button', { name: 'Texto ficticio de la primera página.' }).click()
+      assert.equal(await page.locator('.escritura-scan-frame span').evaluate(e => e.style.left), '10%')
+      assert.equal(await transcript.inputValue(), 'Texto ficticio de la primera página.\n\nTexto ficticio de la segunda página.')
       await page.getByRole('button', { name: 'Siguiente', exact: true }).click()
       await page.getByText('Página 2 de 2', { exact: true }).waitFor()
+      assert.equal(await page.getByRole('button', { name: 'Texto ficticio de la segunda página.' }).isDisabled(), true)
+      assert.equal(await page.locator('.escritura-scan-frame span').count(), 0)
       assert.equal(await clauses.inputValue(), 'Cláusula previamente redactada.-')
       const insert = page.getByRole('button', { name: 'Insertar texto', exact: true })
       assert.equal(await insert.isEnabled(), false)
@@ -179,7 +196,7 @@ test('local escritura OCR lets the user review and append a transcription', asyn
       await insert.click()
       assert.equal(await clauses.inputValue(), 'Cláusula previamente redactada.-\n\nTranscripción corregida.-')
       assert.equal(await closing.inputValue(), '')
-      assert.equal(posted, 1)
+      assert.equal(posted, 2)
       assert.deepEqual(errors, [])
     } finally {
       await browser.close()

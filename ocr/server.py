@@ -5,7 +5,6 @@ from asyncio import CancelledError, get_running_loop, shield
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from io import BytesIO
-import os
 from threading import Lock
 
 from fastapi import FastAPI, HTTPException, Request
@@ -13,62 +12,16 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from starlette.requests import ClientDisconnect
 import uvicorn
 
-from .document import DocumentError, MAX_BYTES, decode_pages, page_result
+from .document import DocumentError, MAX_BYTES
 from .launcher import CHECKOUT, HOST, INSTANCE, PORT, parse_port
-from .models import LAYOUT, READER, model_dir, models_ready
+from .models import models_ready
+from .reader import ModelError, Reader
 
 
 HTML = CHECKOUT / "Folio.html"
 
 
-class ModelError(RuntimeError):
-    pass
-
-
-class Reader:
-    model = None
-
-    def scan(self, data):
-        pages = decode_pages(data)
-        if self.model is None:
-            try:
-                self.model = self.load_model()
-            except Exception as error:
-                raise ModelError from error
-        import numpy as np
-
-        results = []
-        for image in pages:
-            bgr = np.ascontiguousarray(np.asarray(image)[:, :, ::-1])
-            parsed = next(iter(self.model.predict(bgr)), None)
-            if parsed is None:
-                raise RuntimeError("Resultado de OCR vacío.")
-            results.append(page_result(image, parsed))
-        return {"pages": results}
-
-    @staticmethod
-    def load_model():
-        os.environ.update(
-            PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK="True",
-            HF_HUB_OFFLINE="1",
-            TRANSFORMERS_OFFLINE="1",
-            FLAGS_minloglevel="3",
-        )
-        from paddleocr import PaddleOCRVL
-
-        return PaddleOCRVL(
-            pipeline_version="v1.8",
-            device="cpu",
-            layout_detection_model_dir=str(model_dir(LAYOUT)),
-            vl_rec_model_dir=str(model_dir(READER)),
-            use_doc_orientation_classify=False,
-            use_doc_unwarping=False,
-            use_queues=False,
-            vl_rec_backend="native",
-        )
-
-
-def create_app(port=PORT):
+def create_app(port=PORT, *, office_settings=None):
     host = f"{HOST}:{port}"
     origin = f"http://{host}"
     active = Lock()
@@ -115,16 +68,21 @@ def create_app(port=PORT):
             raise HTTPException(503, "Generá Folio.html con npm run build.") from None
         if '<html lang="es-PY">' not in html or "connect-src 'none'" not in html:
             raise HTTPException(503, "Volvé a generar Folio.html con npm run build.")
+        provider = ' data-ocr-provider="runpod"' if office_settings is not None else ''
         return html.replace(
-            '<html lang="es-PY">', '<html lang="es-PY" data-ocr="true">', 1
+            '<html lang="es-PY">', f'<html lang="es-PY" data-ocr="true"{provider}>', 1
         ).replace("connect-src 'none'", "connect-src 'self'", 1)
 
     @app.get("/api/health")
     def health():
         return {"status": "ok", "app": "folio", "instance": INSTANCE, "model_ready": models_ready()}
 
-    def read_document(reader, payload):
+    def read_document(reader, payload, use_remote):
         try:
+            if use_remote:
+                from .office import scan_with_fallback
+
+                return scan_with_fallback(reader, payload, office_settings)
             return reader.scan(payload)
         finally:
             active.release()
@@ -158,8 +116,10 @@ def create_app(port=PORT):
                     raise HTTPException(400, "El archivo está vacío.")
                 if not models_ready():
                     raise HTTPException(503, "Instalá los modelos de OCR de Folio antes de escanear.")
+                # Old tabs with local-only notices must continue to scan locally.
+                use_remote = office_settings is not None and request.headers.get("x-folio-remote") == "1"
                 pending = get_running_loop().run_in_executor(
-                    app.state.ocr_worker, read_document, app.state.reader, upload.getvalue()
+                    app.state.ocr_worker, read_document, app.state.reader, upload.getvalue(), use_remote
                 )
                 submitted = True
             # A disconnected browser must not discard or unlock a running inference.
@@ -183,8 +143,9 @@ def create_app(port=PORT):
     return app
 
 
-def serve(port):
-    uvicorn.run(create_app(port), host=HOST, port=port, access_log=False, proxy_headers=False)
+def serve(port, *, office_settings=None):
+    uvicorn.run(create_app(port, office_settings=office_settings), host=HOST, port=port,
+                access_log=False, proxy_headers=False)
 
 
 def main():
