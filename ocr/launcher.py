@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 from shutil import which
 import subprocess
+import sys
 from threading import Thread
 from time import sleep
 
@@ -69,10 +70,32 @@ def local_instance(port):
     return False
 
 
-def open_when_ready(port):
+def open_when_ready(port, chromium=None):
     for _ in range(50):
         if local_instance(port):
-            subprocess.run(["xdg-open", f"http://{HOST}:{port}/"], check=False)
+            url = f"http://{HOST}:{port}/"
+            if chromium is None:
+                subprocess.run(["xdg-open", url], check=False)
+            else:
+                data_home = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
+                profile = data_home / "folio/chromium-webgpu"
+                try:
+                    profile.mkdir(parents=True, exist_ok=True, mode=0o700)
+                    subprocess.Popen(
+                        [
+                            chromium,
+                            "--enable-features=Vulkan",
+                            "--no-first-run",
+                            "--no-default-browser-check",
+                            f"--user-data-dir={profile}",
+                            f"{url}#webgpu",
+                        ],
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                        start_new_session=True,
+                    )
+                except OSError as error:
+                    print(f"No se pudo abrir Chromium para WebGPU. {error}", file=sys.stderr)
             return
         sleep(0.2)
 
@@ -89,7 +112,10 @@ def main():
     parser.add_argument("--port", type=parse_port, default=PORT)
     parser.add_argument("--install-shortcuts", action="store_true", help="Agrega Folio al menú y al Escritorio.")
     parser.add_argument("--no-open", action="store_true", help="Inicia Folio sin abrir un navegador.")
+    parser.add_argument("--webgpu", action="store_true", help="Abre el escaneo con WebGPU en un perfil separado de Chromium.")
     args = parser.parse_args()
+    if args.webgpu and (args.no_open or args.install_shortcuts):
+        parser.error("--webgpu no se puede combinar con --no-open ni con --install-shortcuts.")
     if args.install_shortcuts:
         try:
             install_shortcuts(args.port)
@@ -97,9 +123,14 @@ def main():
             parser.exit(1, f"No se pudieron instalar los accesos directos. {error}\n")
         return
 
+    chromium = None
+    if args.webgpu:
+        chromium = which("chromium") or which("chromium-browser")
+        if chromium is None:
+            parser.exit(1, "No se encontró Chromium. Instalalo para abrir Folio con --webgpu.\n")
     if local_instance(args.port):
         if not args.no_open:
-            open_when_ready(args.port)
+            open_when_ready(args.port, chromium)
         return
 
     try:
@@ -108,7 +139,7 @@ def main():
         parser.exit(1, "Instalá las dependencias de OCR siguiendo el README.\n")
     print(f"Abriendo Folio en http://{HOST}:{args.port}/. Para cerrarlo, pulsá Ctrl+C.", flush=True)
     if not args.no_open:
-        Thread(target=open_when_ready, args=(args.port,), daemon=True).start()
+        Thread(target=open_when_ready, args=(args.port, chromium), daemon=True).start()
     serve(args.port)
 
 

@@ -53,3 +53,4 @@ body{background:linear-gradient(180deg,#fbf9f7 0,#f3f0ed 360px);letter-spacing:-
 @media(max-width:595px){#steps{padding:10px 8px;gap:2px}#steps button{min-height:58px;font-size:clamp(10px,2.85vw,12px)}#steps button b{width:26px;height:26px}.heading{padding-bottom:13px}.heading>span{width:36px;height:36px}#fields{padding-top:23px}.mast{padding-block:9px}}
 
 #ocr-quality:not(:empty),.quality-warning{margin:12px 0;padding:10px 12px;border-radius:8px;background:#fff6df;color:#644b17;font-size:14px;line-height:1.5}.ocr-suggest .tick{flex-wrap:wrap}.ocr-source{margin-left:auto;font-size:12px}.ocr-source:disabled{opacity:.65;cursor:default}
+.ocr-method{margin-top:12px}.ocr-method .helper{margin:7px 0 0}.ocr-method .helper:empty{display:none}

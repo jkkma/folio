@@ -29,6 +29,7 @@ class OfficeGatewayTest(TestCase):
         base = "http://127.0.0.1:8765"
         headers = {"X-Folio-OCR": "1", "Content-Type": "application/octet-stream", "Origin": base}
         with (
+            patch("ocr.server.find_spec", return_value=object()),
             patch("ocr.server.models_ready", return_value=True),
             patch.object(Reader, "scan", return_value={"pages": []}) as local,
             patch("ocr.office.scan_with_fallback", return_value={"pages": [], "provider": "runpod"}) as remote,

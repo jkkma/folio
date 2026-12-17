@@ -1,5 +1,7 @@
 from concurrent.futures import ThreadPoolExecutor
 import os
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from threading import Event, get_ident
 from types import SimpleNamespace
 import unittest
@@ -15,6 +17,7 @@ from tests.vehicle_invoice import encoded, vehicle_sheet
 
 URL = "http://127.0.0.1:8765"
 OCR_HEADERS = {"Content-Type": "application/octet-stream", "X-Folio-OCR": "1", "Origin": URL}
+PREPARE_HEADERS = {**OCR_HEADERS, "X-Folio-Prepare": "1"}
 
 
 class DocumentsTest(unittest.TestCase):
@@ -61,20 +64,26 @@ class DocumentsTest(unittest.TestCase):
 
 class ApiTest(unittest.TestCase):
     def setUp(self):
-        self.client = self.enterContext(TestClient(create_app(), base_url=URL))
+        with patch("ocr.server.find_spec", return_value=object()):
+            self.client = self.enterContext(TestClient(create_app(), base_url=URL))
 
     def post(self, data, **headers):
         return self.client.post("/api/ocr", content=data, headers={**OCR_HEADERS, **headers})
 
     def test_local_edition_and_health(self):
-        page = self.client.get("/")
-        self.assertEqual(page.status_code, 200)
-        self.assertIn('<html lang="es-PY" data-ocr="true">', page.text)
-        self.assertIn("connect-src 'self'", page.text)
-        self.assertEqual(page.headers["Cache-Control"], "no-store")
-        with patch("ocr.server.models_ready", return_value=False):
+        with (
+            patch("ocr.server.models_ready", return_value=False),
+            patch("ocr.server.webgpu_ready", return_value=False),
+        ):
+            page = self.client.get("/")
             health = self.client.get("/api/health")
-        self.assertEqual(health.json()["model_ready"], False)
+        self.assertEqual(page.status_code, 200)
+        self.assertIn('<html lang="es-PY" data-ocr="true" data-ocr-cpu="false">', page.text)
+        self.assertIn("connect-src 'self'", page.text)
+        self.assertIn("script-src 'unsafe-inline';", page.text)
+        self.assertEqual(page.headers["Cache-Control"], "no-store")
+        self.assertFalse(health.json()["model_ready"])
+        self.assertFalse(health.json()["webgpu_ready"])
 
     def test_origin_host_and_header_are_checked(self):
         for headers in (
@@ -143,6 +152,110 @@ class ApiTest(unittest.TestCase):
                 for value in ("Hilux", "2025", "JTFABCD47P0123456", "45.000"):
                     self.assertIn(value, recognized)
                 self.assertTrue(any(block["bbox"] for block in pages[0]["blocks"]))
+
+
+class WebGpuApiTest(unittest.TestCase):
+    def setUp(self):
+        self.ready = self.enterContext(patch("ocr.server.webgpu_ready", return_value=True))
+        with patch("ocr.server.find_spec", return_value=None):
+            app = create_app(office_settings="unused-settings.bin")
+        self.client = self.enterContext(TestClient(app, base_url=URL))
+
+    def prepare(self, content, **headers):
+        return self.client.post("/api/ocr", content=content, headers={**PREPARE_HEADERS, **headers})
+
+    def test_webgpu_capability_and_csp_are_enabled_without_paddle(self):
+        with patch("ocr.server.models_ready", return_value=True):
+            page = self.client.get("/")
+            health = self.client.get("/api/health").json()
+        self.assertIn('data-ocr-cpu="false"', page.text)
+        self.assertIn('data-ocr-webgpu="true"', page.text)
+        self.assertIn('data-ocr-provider="runpod"', page.text)
+        self.assertIn(f"script-src 'unsafe-inline' 'wasm-unsafe-eval' {URL}/ocr-webgpu/;", page.text)
+        self.assertNotIn("blob:", page.text.split('http-equiv="Content-Security-Policy"', 1)[1].split(">", 1)[0])
+        self.assertFalse(health["model_ready"])
+        self.assertTrue(health["webgpu_ready"])
+
+    def test_prepare_rasterizes_jpeg_and_pdf_without_any_recognizer(self):
+        image = Image.new("RGB", (80, 120), "white")
+        second = Image.new("RGB", (120, 80), "white")
+        jpeg = encoded(image, "JPEG")
+        pdf = encoded(image, "PDF", save_all=True, append_images=[second])
+        with (
+            patch("ocr.server.models_ready") as cpu_models,
+            patch.object(Reader, "scan") as local,
+            patch("ocr.office.scan_with_fallback") as remote,
+        ):
+            for content, dimensions in ((jpeg, [(80, 120)]), (pdf, [(200, 300), (300, 200)])):
+                with self.subTest(dimensions=dimensions):
+                    result = self.prepare(content)
+                    self.assertEqual(result.status_code, 200)
+                    prepared = result.json()["pages"]
+                    self.assertEqual([(page["width"], page["height"]) for page in prepared], dimensions)
+                    self.assertTrue(all(page["image"].startswith("data:image/jpeg;base64,") for page in prepared))
+                    self.assertTrue(all(page["blocks"] == [] for page in prepared))
+            cpu_models.assert_not_called()
+            local.assert_not_called()
+            remote.assert_not_called()
+
+    def test_prepare_rejects_ambiguous_mode_untrusted_source_and_bad_uploads(self):
+        cases = (
+            (b"x", {"X-Folio-Remote": "1"}, 400),
+            (b"x", {"X-Folio-Prepare": "invalid", "X-Folio-Remote": "1"}, 400),
+            (b"x", {"Origin": "https://example.test"}, 403),
+            (b"x", {"X-Folio-OCR": ""}, 403),
+            (b"x", {"Content-Type": "text/plain"}, 415),
+            (b"x", {"Content-Length": str(MAX_BYTES + 1)}, 413),
+            (iter([b"x" * MAX_BYTES, b"y"]), {}, 413),
+            (b"", {}, 400),
+            (b"x", {}, 422),
+        )
+        with patch("ocr.office.scan_with_fallback") as remote:
+            for content, headers, status in cases:
+                with self.subTest(headers=headers, status=status):
+                    self.assertEqual(self.prepare(content, **headers).status_code, status)
+            remote.assert_not_called()
+        self.ready.return_value = False
+        self.assertEqual(self.prepare(b"x").status_code, 503)
+
+    def test_only_ready_allowlisted_assets_are_served_to_the_local_origin(self):
+        directory = Path(self.enterContext(TemporaryDirectory()))
+        root = directory / "models"
+        root.mkdir()
+        (root / "runtime.wasm").write_bytes(b"wasm")
+        (root / "runtime.mjs").write_text("export {}", encoding="utf-8")
+        (root / "private.txt").write_text("private", encoding="utf-8")
+        (directory / "elsewhere.onnx").write_bytes(b"private")
+        files = ("runtime.wasm", "runtime.mjs")
+        with patch("ocr.server.WEBGPU_ROOT", root), patch("ocr.server.WEBGPU_FILES", files):
+            wasm = self.client.get("/ocr-webgpu/runtime.wasm")
+            self.assertEqual(wasm.content, b"wasm")
+            self.assertEqual(wasm.headers["Content-Type"], "application/wasm")
+            self.assertEqual(wasm.headers["Cross-Origin-Resource-Policy"], "same-origin")
+            self.assertEqual(wasm.headers["Cache-Control"], "no-store")
+            js = self.client.head("/ocr-webgpu/runtime.mjs")
+            self.assertEqual(js.status_code, 200)
+            self.assertTrue(js.headers["Content-Type"].startswith("text/javascript"))
+            for path in ("private.txt", "%2e%2e%2felsewhere.onnx"):
+                with self.subTest(path=path):
+                    self.assertEqual(self.client.get(f"/ocr-webgpu/{path}").status_code, 404)
+            for headers in ({"Origin": "https://example.test"}, {"Sec-Fetch-Site": "cross-site"}):
+                self.assertEqual(self.client.get("/ocr-webgpu/runtime.wasm", headers=headers).status_code, 403)
+            self.ready.return_value = False
+            self.assertEqual(self.client.get("/ocr-webgpu/runtime.wasm").status_code, 404)
+
+    def test_assets_do_not_follow_symlinks(self):
+        directory = Path(self.enterContext(TemporaryDirectory()))
+        root = directory / "models"
+        root.mkdir()
+        target = directory / "elsewhere.onnx"
+        target.write_bytes(b"private")
+        try:
+            (root / "model.onnx").symlink_to(target)
+        except OSError as error:
+            self.skipTest(f"No se pueden crear enlaces simbólicos: {error}")
+        with patch("ocr.server.WEBGPU_ROOT", root), patch("ocr.server.WEBGPU_FILES", ("model.onnx",)):
+            self.assertEqual(self.client.get("/ocr-webgpu/model.onnx").status_code, 404)
 
 
 if __name__ == "__main__":

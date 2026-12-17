@@ -6,7 +6,7 @@ import { checkPhotoQuality } from '../photo-quality.js'
 import { detectBold } from '../ocr-bold.js'
 import { formatOcrPages } from '../ocr-format.js'
 import { qualityMessage } from '../quality-message.js'
-import { cloudOcr, scanDocument, scanNotice } from '../ocr-transport.js'
+import { canScan, defaultScanMethod, scanDocument, scanMethodNotice, scanMethods, webgpuUnavailable } from '../ocr-transport.js'
 
 const props = defineProps({
   targets: { type: Array, required: true },
@@ -16,6 +16,7 @@ const emit = defineEmits(['insert'])
 const dialog = ref()
 const fileInput = ref()
 const file = shallowRef(null)
+const method = ref(defaultScanMethod())
 const pages = shallowRef([])
 const pageIndex = ref(0)
 const transcript = ref('')
@@ -60,6 +61,10 @@ function resetResult() {
   reviewed.value = false
   status.value = ''
 }
+function open() {
+  method.value = defaultScanMethod()
+  dialog.value.showModal()
+}
 function close() {
   fileInput.value.value = ''
   file.value = null
@@ -75,7 +80,7 @@ function select(event) {
   quality = selected ? Promise.resolve().then(() => checkPhotoQuality(selected)).then(codes => { if (seq === qualitySeq) qualityWarning.value = qualityMessage(codes) }).catch(() => {}) : Promise.resolve()
 }
 async function scan() {
-  if (!file.value || scanning.value) return
+  if (!file.value || scanning.value || !canScan(method.value)) return
   resetResult()
   if (!file.value.size || file.value.size > 16 * 1024 * 1024) {
     status.value = 'El archivo debe tener contenido y pesar como máximo 16 MiB.'
@@ -85,18 +90,19 @@ async function scan() {
     status.value = 'Elegí un archivo JPG, PNG o PDF.'
     return
   }
-  const selected = file.value, seq = qualitySeq
-  scanning.value = true
-  status.value = 'Comprobando la imagen en este equipo…'
-  await Promise.race([quality, new Promise(resolve => setTimeout(resolve, 3000))])
-  if (seq !== qualitySeq || selected !== file.value) return
+  const selected = file.value, selectedMethod = method.value
   const request = new AbortController()
   controller = request
   scanning.value = true
-  status.value = cloudOcr ? 'Reconociendo el texto…' : 'Reconociendo texto en este equipo…'
+  status.value = 'Comprobando la imagen en este equipo…'
+  await Promise.race([quality, new Promise(resolve => setTimeout(resolve, 3000))])
+  if (controller !== request || !dialog.value?.open) return
+  status.value = selectedMethod === 'runpod' ? 'Reconociendo el texto…' : 'Reconociendo texto en este equipo…'
   try {
-    const read = await scanDocument(file.value, request.signal)
-    if (controller !== request) return
+    const read = await scanDocument(selected, request.signal, selectedMethod, message => {
+      if (controller === request && dialog.value?.open) status.value = message
+    })
+    if (controller !== request || !dialog.value?.open) return
     pages.value = read
     rawTranscript.value = formatOcrPages(read)
     transcript.value = rawTranscript.value
@@ -116,7 +122,7 @@ async function scan() {
       if (controller === request) detectingBold.value = false
     }
   } catch (error) {
-    if (controller === request) status.value = error.message
+    if (controller === request && error.name !== 'AbortError') status.value = error.message
   } finally {
     if (controller === request) {
       controller = null
@@ -135,16 +141,23 @@ onUnmounted(cancel)
 </script>
 
 <template>
-  <Button type="button" variant="outline" class="btn outline" @click="dialog.showModal()">
+  <Button type="button" variant="outline" class="btn outline" @click="open">
     <Icon name="FileText" />Escanear documento
   </Button>
   <dialog ref="dialog" class="escritura-scan" aria-labelledby="escritura-scan-heading" @close="close">
     <div class="escritura-dialog">
       <h2 id="escritura-scan-heading">Transcribir documento</h2>
       <p>Elegí una imagen JPG o PNG, o un PDF de hasta 5 páginas y 16 MiB.</p>
-      <p v-if="cloudOcr">{{ scanNotice }}</p>
       <label for="escritura-scan-file">Documento</label>
       <input id="escritura-scan-file" ref="fileInput" type="file" accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg" @change="select" />
+      <div class="ocr-method">
+        <label for="escritura-scan-method">Método de reconocimiento</label>
+        <select id="escritura-scan-method" v-model="method" :disabled="scanning" aria-describedby="escritura-method-notice escritura-webgpu-notice" @change="resetResult">
+          <option v-for="option in scanMethods" :key="option.id" :value="option.id" :disabled="!option.enabled">{{ option.label }}</option>
+        </select>
+        <p id="escritura-method-notice" class="helper" aria-live="polite">{{ scanMethodNotice(method) }}</p>
+        <p id="escritura-webgpu-notice" class="helper">{{ webgpuUnavailable }}</p>
+      </div>
       <p v-if="qualityWarning" class="quality-warning" role="status">{{ qualityWarning }}</p>
       <p class="help" role="status">{{ status }}</p>
       <div v-if="current" class="escritura-scan-grid">
@@ -178,7 +191,7 @@ onUnmounted(cancel)
       <div class="dlgbtn">
         <Button type="button" variant="outline" class="btn outline" @click="dialog.close()">Cerrar</Button>
         <Button v-if="current" type="button" class="btn primary" :disabled="!allowInsert" @click="insert">Insertar texto</Button>
-        <Button v-else type="button" class="btn primary" :disabled="!file || scanning" @click="scan">Escanear</Button>
+        <Button v-else type="button" class="btn primary" :disabled="!file || scanning || !canScan(method)" @click="scan">Escanear</Button>
       </div>
     </div>
   </dialog>

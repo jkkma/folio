@@ -14,7 +14,7 @@ def encoded(image, format, **options):
     return stream.getvalue()
 
 
-def vehicle_sheet():
+def vehicle_sheet(font=None):
     lines = [
         "FACTURA PROFORMA",
         "Vehículo: Toyota Hilux",
@@ -25,7 +25,7 @@ def vehicle_sheet():
     ]
     image = Image.new("RGB", (1000, 650), "#fcfbf4")
     draw = ImageDraw.Draw(image)
-    font = ImageFont.load_default(size=42)
+    font = font if font is not None else ImageFont.load_default(size=42)
     for index, line in enumerate(lines):
         draw.text((65, 63 + index * 83), line, font=font, fill="#232629")
     return image

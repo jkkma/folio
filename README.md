@@ -20,9 +20,26 @@ Las actas y las escrituras se exportan en papel de 21,59 × 33,02 cm con márgen
 
 ## Escaneo local opcional
 
-La edición local usa PaddleOCR-VL-1.8 en la CPU para leer imágenes JPG o PNG y documentos PDF. Podés cotejar el texto con la imagen y elegir los datos del vehículo que quieras aplicar al acta. Admite archivos de hasta 16 MiB, PDF de hasta 5 páginas e imágenes de hasta 32 megapíxeles.
+La edición local puede leer imágenes JPG o PNG y documentos PDF con la GPU del navegador o con la CPU. Admite archivos de hasta 16 MiB, PDF de hasta 5 páginas e imágenes de hasta 32 megapíxeles. Una vez instalados los archivos del método que elegiste, el escaneo funciona sin conexión a internet.
 
-En Linux x86-64 necesitás Python 3.12, `uv`, `curl` y el archivo `Folio.html` en la raíz del repositorio. Si cambiaste el código de la interfaz, compilalo con los pasos de [Desarrollo](#desarrollo). Ejecutá estos comandos desde la raíz del repositorio
+### GPU local con WebGPU
+
+Folio prepara las páginas en el servidor local y las reconoce en el navegador con PP-OCRv5 y ONNX Runtime Web. En Linux, necesitás Chromium con una GPU compatible con WebGPU, Python 3.12, `uv`, `curl` y Node.js 22.12 o posterior. Desde la raíz del repositorio, ejecutá estos comandos para compilar Folio e instalar los archivos de reconocimiento
+
+```sh
+npm ci
+npm run build
+uv venv --python 3.12 .venv
+uv pip install --python .venv/bin/python -r requirements-ocr-webgpu.txt
+.venv/bin/python -m ocr.webgpu_assets
+./launch-folio --webgpu
+```
+
+La instalación guarda unos 42 MB de modelos y componentes de ejecución en `~/.local/share/folio/models/webgpu/`, o en `$XDG_DATA_HOME/folio/models/webgpu/` si configuraste esa variable. Para volver a abrir Folio con **GPU local (WebGPU)** seleccionada, ejecutá `./launch-folio --webgpu`. Este comando abre Chromium con Vulkan y un perfil propio de Folio. Si el navegador no encuentra una GPU compatible, podés elegir **CPU local** si instalaste ese método.
+
+### CPU local
+
+La CPU usa PaddleOCR-VL-1.8. En Linux x86-64 necesitás Python 3.12, `uv`, `curl` y el archivo `Folio.html` en la raíz del repositorio. Si cambiaste el código de la interfaz, compilalo con los pasos de [Desarrollo](#desarrollo). Ejecutá estos comandos desde la raíz del repositorio
 
 ```sh
 uv venv --python 3.12 .venv
@@ -31,7 +48,9 @@ uv pip install --python .venv/bin/python -r requirements-ocr.txt
 ./launch-folio
 ```
 
-La instalación descarga unos 2,1 GB en modelos desde Hugging Face. Los archivos quedan en `~/.local/share/folio/models/` o en `$XDG_DATA_HOME/folio/models/` si configuraste esa variable. Si se interrumpe una descarga, repetí `.venv/bin/python -m ocr.models` para continuar. Una vez instalados, el escaneo funciona sin Internet.
+La instalación descarga unos 2,1 GB en modelos desde Hugging Face. Los archivos quedan en `~/.local/share/folio/models/` o en `$XDG_DATA_HOME/folio/models/` si configuraste esa variable. Si se interrumpe una descarga, repetí `.venv/bin/python -m ocr.models` para continuar.
+
+### Revisar y aplicar resultados
 
 `./launch-folio` inicia Folio en `http://127.0.0.1:8765` y lo abre en el navegador predeterminado. La primera lectura incluye la carga de los modelos en memoria. Podés detener el servidor con **Ctrl+C** en la terminal desde la que se abrió.
 
@@ -54,7 +73,7 @@ Los accesos apuntan a esta copia del repositorio. Si la movés, volvé a instala
 
 ### Escaneo opcional con Runpod
 
-**La instalación normal procesa los documentos localmente.** En una instalación de oficina configurada para Runpod, el editor muestra **Escaneo con Runpod** y los dos diálogos de escaneo avisan que se enviará una imagen completa de cada página por internet. Eso incluye firmas y datos personales. Si falla el servicio externo, el servidor de la oficina intenta hacer el reconocimiento en su CPU.
+**La instalación normal procesa los documentos localmente.** En una instalación de oficina configurada para Runpod, el editor muestra **Escaneo con Runpod**. Cuando elegís ese método, Folio envía por internet una imagen completa de cada página, con firmas y datos personales. Si falla el servicio externo, el servidor de la oficina intenta hacer el reconocimiento en su CPU. También podés elegir **CPU local** o **GPU local (WebGPU)** si están disponibles. Esas dos opciones procesan los archivos dentro de la oficina.
 
 La [guía de Runpod](ocr/RUNPOD.md) explica cómo funciona la conexión, cómo resguardar las claves, qué consume saldo y cómo comprobar el reconocimiento con una factura ficticia.
 
@@ -109,4 +128,10 @@ En otra terminal, ejecutá la prueba con Chromium y `unzip`. El reconocimiento e
 
 ```sh
 node tests/real-ocr.cjs
+```
+
+Para repetir la prueba con la GPU física en Linux, usá una sesión gráfica, Chromium con soporte de Vulkan y la fuente DejaVu Sans para el documento ficticio
+
+```sh
+CHROMIUM_PATH=/usr/bin/chromium FOLIO_REAL_WEBGPU=1 node tests/real-ocr.cjs
 ```

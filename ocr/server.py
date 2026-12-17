@@ -4,34 +4,47 @@ import argparse
 from asyncio import CancelledError, get_running_loop, shield
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
+from importlib.util import find_spec
 from io import BytesIO
+from pathlib import Path
 from threading import Lock
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from starlette.requests import ClientDisconnect
 import uvicorn
 
-from .document import DocumentError, MAX_BYTES
+from .document import DocumentError, MAX_BYTES, decode_pages, reviewed_page
 from .launcher import CHECKOUT, HOST, INSTANCE, PORT, parse_port
 from .models import models_ready
 from .reader import ModelError, Reader
+from .webgpu_assets import FILES as WEBGPU_FILES, ROOT as WEBGPU_ROOT, ready as webgpu_ready
 
 
 HTML = CHECKOUT / "Folio.html"
+WEBGPU_MEDIA_TYPES = {
+    ".mjs": "text/javascript",
+    ".onnx": "application/octet-stream",
+    ".txt": "text/plain",
+    ".wasm": "application/wasm",
+}
 
 
 def create_app(port=PORT, *, office_settings=None):
     host = f"{HOST}:{port}"
     origin = f"http://{host}"
     active = Lock()
+    cpu_available = find_spec("paddle") is not None and find_spec("paddleocr") is not None
+
+    def cpu_ready():
+        return cpu_available and models_ready()
 
     @asynccontextmanager
     async def lifespan(service):
         # Paddle reuses its native predictors on the thread that loaded the models.
         with ThreadPoolExecutor(max_workers=1, thread_name_prefix="folio-ocr") as worker:
             service.state.ocr_worker = worker
-            service.state.reader = Reader()
+            service.state.reader = Reader() if cpu_available else None
             yield
 
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
@@ -68,17 +81,44 @@ def create_app(port=PORT, *, office_settings=None):
             raise HTTPException(503, "Generá Folio.html con npm run build.") from None
         if '<html lang="es-PY">' not in html or "connect-src 'none'" not in html:
             raise HTTPException(503, "Volvé a generar Folio.html con npm run build.")
-        provider = ' data-ocr-provider="runpod"' if office_settings is not None else ''
+        cpu = "true" if cpu_ready() else "false"
+        attributes = f' data-ocr="true" data-ocr-cpu="{cpu}"'
+        if office_settings is not None:
+            attributes += ' data-ocr-provider="runpod"'
+        if webgpu_ready():
+            if "script-src 'unsafe-inline';" not in html:
+                raise HTTPException(503, "Volvé a generar Folio.html con npm run build.")
+            attributes += ' data-ocr-webgpu="true"'
+            html = html.replace(
+                "script-src 'unsafe-inline';",
+                f"script-src 'unsafe-inline' 'wasm-unsafe-eval' {origin}/ocr-webgpu/;",
+                1,
+            )
         return html.replace(
-            '<html lang="es-PY">', f'<html lang="es-PY" data-ocr="true"{provider}>', 1
+            '<html lang="es-PY">', f'<html lang="es-PY"{attributes}>', 1
         ).replace("connect-src 'none'", "connect-src 'self'", 1)
 
     @app.get("/api/health")
     def health():
-        return {"status": "ok", "app": "folio", "instance": INSTANCE, "model_ready": models_ready()}
+        return {
+            "status": "ok", "app": "folio", "instance": INSTANCE,
+            "model_ready": cpu_ready(), "webgpu_ready": webgpu_ready(),
+        }
 
-    def read_document(reader, payload, use_remote):
+    @app.api_route("/ocr-webgpu/{filename}", methods=["GET", "HEAD"])
+    def asset(filename):
+        media_type = WEBGPU_MEDIA_TYPES.get(Path(filename).suffix)
+        if not media_type or filename not in WEBGPU_FILES:
+            raise HTTPException(404)
+        path = WEBGPU_ROOT / filename
+        if path.is_symlink() or not path.is_file() or not webgpu_ready():
+            raise HTTPException(404)
+        return FileResponse(path, media_type=media_type)
+
+    def read_document(reader, payload, prepare_only, use_remote):
         try:
+            if prepare_only:
+                return {"pages": [reviewed_page(image, []) for image in decode_pages(payload)]}
             if use_remote:
                 from .office import scan_with_fallback
 
@@ -93,6 +133,11 @@ def create_app(port=PORT, *, office_settings=None):
             raise HTTPException(403, "Abrí Folio desde su dirección local para escanear.")
         if request.headers.get("content-type") != "application/octet-stream":
             raise HTTPException(415, "Enviá un archivo JPG, PNG o PDF.")
+        prepare = request.headers.get("x-folio-prepare")
+        remote = request.headers.get("x-folio-remote") == "1"
+        if prepare is not None and (prepare != "1" or remote):
+            raise HTTPException(400, "La preparación de páginas debe solicitarse en modo local.")
+        prepare_only = prepare == "1"
         limit_message = "El archivo supera los 16 MiB. Reducilo y volvé a intentar."
         try:
             content_length = int(request.headers.get("content-length", "0"))
@@ -114,12 +159,14 @@ def create_app(port=PORT, *, office_settings=None):
                     raise HTTPException(400, "Se interrumpió la lectura del archivo.") from None
                 if not upload.tell():
                     raise HTTPException(400, "El archivo está vacío.")
-                if not models_ready():
+                if prepare_only and not webgpu_ready():
+                    raise HTTPException(503, "Instalá los archivos de OCR con WebGPU antes de escanear.")
+                if not prepare_only and not cpu_ready():
                     raise HTTPException(503, "Instalá los modelos de OCR de Folio antes de escanear.")
                 # Old tabs with local-only notices must continue to scan locally.
-                use_remote = office_settings is not None and request.headers.get("x-folio-remote") == "1"
+                use_remote = office_settings is not None and remote
                 pending = get_running_loop().run_in_executor(
-                    app.state.ocr_worker, read_document, app.state.reader, upload.getvalue(), use_remote
+                    app.state.ocr_worker, read_document, app.state.reader, upload.getvalue(), prepare_only, use_remote
                 )
                 submitted = True
             # A disconnected browser must not discard or unlock a running inference.

@@ -5,7 +5,7 @@
   "description": "Actas de directorio para la compra de vehículos en Paraguay",
   "scripts": {
     "build": "vite build && node build.cjs",
-    "test": "npm run build && node --test tests/vehicle.test.cjs tests/photo-quality.test.cjs tests/ocr-bold.test.cjs tests/ocr-format.test.mjs tests/ocr-bold-ui.cjs tests/escritura.cjs && node tests/word.cjs && node tests/verify.cjs && node tests/ocr.cjs",
+    "test": "npm run build && node --test tests/webgpu.test.mjs tests/vehicle.test.cjs tests/photo-quality.test.cjs tests/ocr-bold.test.cjs tests/ocr-format.test.mjs tests/ocr-bold-ui.cjs tests/escritura.cjs && node tests/word.cjs && node tests/verify.cjs && node tests/ocr.cjs && node tests/webgpu-ui.cjs",
     "dev": "vite"
   },
   "devDependencies": {
@@ -24,6 +24,7 @@
     "@vueuse/core": "^15.1.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
+    "onnxruntime-web": "1.31.1",
     "reka-ui": "^2.12.0",
     "tailwind-merge": "^3.7.3",
     "vue": "^3.5.47"

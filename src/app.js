@@ -1,6 +1,6 @@
 import { checkPhotoQuality } from './photo-quality.js'
 import { qualityMessage } from './quality-message.js'
-import { cloudOcr, scanDocument, scanNotice } from './ocr-transport.js'
+import { canScan, cloudOcr, defaultScanMethod, scanDocument, scanMethodNotice, scanMethods, scanNotice, webgpuUnavailable } from './ocr-transport.js'
 import { documentSteps } from './shell-state.js'
 import { parseDocument } from './vehicle.js'
 import { makeWord } from './word.js'
@@ -455,13 +455,26 @@ function applyVehicleSelection(found,chosen){
 }
 
 function documentIntake(){
- dialog('Escanear documento','<p class="helper">Elegí una imagen JPG o PNG, o un PDF de hasta 5 páginas (máximo 16 MiB). '+scanNotice+' Revisá el documento y seleccioná los datos que quieras usar.</p><label class="fieldname" for="ocr-file">Documento del vehículo</label><input id="ocr-file" type="file" accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg"><div id="ocr-quality" role="status" aria-live="polite"></div><div id="ocr-status" role="status" aria-live="polite"></div><div id="ocr-result"></div>',button('Cancelar','close')+'<button type="button" class="btn primary" id="ocr-run">Escanear</button>')
- const modal=$('modal'),file=$('ocr-file'),status=$('ocr-status'),result=$('ocr-result'),run=$('ocr-run')
+ const options=scanMethods.map(({id,label,enabled})=>`<option value="${id}"${enabled?'':' disabled'}>${h(label)}</option>`).join('')
+ dialog('Escanear documento',`<p class="helper">Elegí una imagen JPG o PNG, o un PDF de hasta 5 páginas (máximo 16 MiB). Revisá el documento y seleccioná los datos que quieras usar.</p>
+ <label class="fieldname" for="ocr-file">Documento del vehículo</label><input id="ocr-file" type="file" accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg">
+ <div class="ocr-method"><label class="fieldname" for="ocr-method">Método de reconocimiento</label><select id="ocr-method" aria-describedby="ocr-method-notice ocr-webgpu-notice">${options}</select>
+ <p class="helper" id="ocr-method-notice" aria-live="polite"></p><p class="helper" id="ocr-webgpu-notice">${h(webgpuUnavailable)}</p></div>
+ <div id="ocr-quality" role="status" aria-live="polite"></div><div id="ocr-status" role="status" aria-live="polite"></div><div id="ocr-result"></div>`,button('Cancelar','close')+'<button type="button" class="btn primary" id="ocr-run">Escanear</button>')
+ const modal=$('modal'),file=$('ocr-file'),method=$('ocr-method'),status=$('ocr-status'),result=$('ocr-result'),run=$('ocr-run')
  let request=null,active=true,seq=0,pages=[],found=null,current=0,quality=Promise.resolve()
  modal.classList.add('ocr-dialog')
  const cleanup=()=>{active=false;seq++;request?.abort();pages=[];found=null;modal.classList.remove('ocr-dialog');modal.removeEventListener('close',cleanup)}
  modal.addEventListener('close',cleanup)
- file.onchange=()=>{seq++;request?.abort();request=null;pages=[];found=null;result.replaceChildren();status.textContent='';$('ocr-quality').textContent='';run.disabled=false;run.textContent='Escanear';const selected=file.files[0];quality=selected?Promise.resolve().then(()=>checkPhotoQuality(selected)).then(codes=>{if(active&&file.files[0]===selected)$('ocr-quality').textContent=qualityMessage(codes)}).catch(()=>{}):Promise.resolve()}
+ function resetResult(){
+  seq++;request?.abort();request=null;pages=[];found=null;result.replaceChildren();status.textContent=''
+  run.disabled=!canScan(method.value);run.textContent='Escanear';method.disabled=false
+  $('ocr-method-notice').textContent=scanMethodNotice(method.value)
+ }
+ method.value=defaultScanMethod()
+ resetResult()
+ method.onchange=resetResult
+ file.onchange=()=>{resetResult();$('ocr-quality').textContent='';const selected=file.files[0];quality=selected?Promise.resolve().then(()=>checkPhotoQuality(selected)).then(codes=>{if(active&&file.files[0]===selected)$('ocr-quality').textContent=qualityMessage(codes)}).catch(()=>{}):Promise.resolve()}
  function showPage(source){
   if(source&&Number.isInteger(source.page)&&pages[source.page])current=source.page
   const p=pages[current], frame=$('ocr-frame');if(!p||!frame)return
@@ -487,12 +500,14 @@ function documentIntake(){
   const f=file.files[0];if(!f){status.textContent='Elegí un documento para escanear.';return}
   if(f.size>16*1024*1024||!f.size){status.textContent='El archivo debe tener contenido y pesar como máximo 16 MiB.';return}
   if(!/\.(pdf|png|jpe?g)$/i.test(f.name)){status.textContent='Elegí un archivo PDF, PNG o JPG.';return}
-  const n=++seq;run.disabled=true;status.textContent='Comprobando la imagen en este equipo…';await Promise.race([quality,new Promise(resolve=>setTimeout(resolve,3000))]);if(!active||!modal.open||n!==seq)return;request=new AbortController();status.textContent=cloudOcr?'Procesando el documento. Esto puede tardar varios minutos.':'Procesando el documento en este equipo. Esto puede tardar varios minutos.';result.replaceChildren()
+  const selectedMethod=method.value
+  const n=++seq;run.disabled=true;method.disabled=true;status.textContent='Comprobando la imagen en este equipo…';await Promise.race([quality,new Promise(resolve=>setTimeout(resolve,3000))]);if(!active||!modal.open||n!==seq)return;request=new AbortController();status.textContent=selectedMethod==='runpod'?'Procesando el documento. Esto puede tardar varios minutos.':'Procesando el documento en este equipo. Esto puede tardar varios minutos.';result.replaceChildren()
   try{
-   const resultPages=await scanDocument(f,request.signal)
+   const resultPages=await scanDocument(f,request.signal,selectedMethod,message=>{if(active&&modal.open&&n===seq)status.textContent=message})
    if(!active||!modal.open||n!==seq)return
    pages=resultPages;found=parseDocument(pages,parseVehicle);current=0;status.textContent='Lectura terminada. Comprobá los resultados con el documento.';run.disabled=false;review()
-  }catch(e){if(!active||!modal.open||n!==seq||e.name==='AbortError')return;status.textContent=e instanceof TypeError?'No se pudo conectar con el escáner local. Verificá que esté iniciado.':(e.message||'No se pudo procesar el documento.');run.disabled=false;run.textContent='Reintentar'}
+  }catch(e){if(!active||!modal.open||n!==seq||e.name==='AbortError')return;status.textContent=e.message||'No se pudo procesar el documento.';run.disabled=false;run.textContent='Reintentar'}
+  finally{if(active&&modal.open&&n===seq){request=null;method.disabled=false}}
  }
 }
 
