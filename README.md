@@ -1,137 +1,54 @@
 # Folio
 
-Aplicación en español para redactar actas de directorio sobre la compra de vehículos en Paraguay y editar borradores de escrituras públicas. Funciona sin conexión y exporta documentos editables en Word.
+Folio helps Paraguayan notarial offices draft board minutes for vehicle purchases and public deeds offline, with a live preview and editable Word export. The interface is in Spanish.
 
-## Probar el ejemplo
+**[Try the live demo](https://jkkma.github.io/folio/)** · [Download Folio.html](Folio.html) · [Guía en español](docs/README.es.md)
 
-Descargá [Folio.html](./Folio.html) con el botón de descarga de GitHub y abrilo en el navegador. No hace falta instalar nada.
+The demo is for drafting and export with fictional data. Scanning requires the local launcher and separately installed models.
 
-1. Cambiá el nombre de la sociedad y comprobá cómo cambia la vista previa.
-2. En **Vehículo → Pegar mensaje**, probá el mensaje de ejemplo. Elegí **Detectar datos** y marcá las sugerencias que querés aplicar.
-3. Revisá los asistentes, la votación y las facultades de firma. En **Revisión**, comprobá los datos pendientes y descargá el archivo de Word.
+![Folio's vehicle purchase minutes editor and live preview, showing fictional meeting data](docs/assets/folio-example.png)
 
-Para empezar de cero, elegí **Nueva acta**. Usá **Archivo → Guardar borrador** antes de cerrar y **Archivo → Abrir borrador** para retomar el trabajo.
+## Try the example offline
 
-## Redactar una escritura
+Download [Folio.html](Folio.html) using GitHub's download button and open the file in a browser. The editor and Word export need no installation or internet connection.
 
-Elegí **Escritura pública** en el selector de documentos. Completá el título, el número, el folio y el registro. Redactá la comparecencia, las cláusulas y el cierre en los campos correspondientes. Para destacar texto en el cuerpo, encerralo entre dos asteriscos a cada lado (`**texto**`). Revisá la vista previa y elegí **Descargar Word**. Podés guardar y abrir el borrador desde **Archivo**.
+1. Under **Reunión**, change **Razón social** (company name) and see the preview update.
+2. Open **Vehículo**, then **Pegar mensaje**. Choose **Probar con un mensaje de ejemplo** and **Detectar datos**. Select the suggestions and choose **Aplicar selección**. The example changes the vehicle to a used 2024 Nissan Frontier for Gs. 195,000,000.
+3. Review **Asistentes** (attendees), **Decisión** (decision and signing authority), and **Revisión** (outstanding items). Choose **Descargar Word** to export an editable document. If the app flags outstanding items, review them or confirm **Descargar borrador**.
+4. To continue later, use **Archivo → Guardar borrador** and reopen the JSON through **Archivo → Abrir borrador**. **Nueva acta** starts a blank draft. Select **Escritura pública** to draft a deed instead.
 
-Las actas y las escrituras se exportan en papel de 21,59 × 33,02 cm con márgenes simétricos e interlineado exacto de 27,8 pt, para 25 renglones por página completa. El texto usa Times New Roman de 12 pt en cursiva.
+See the [full Spanish guide](docs/README.es.md) for the deed editor, local scanning setup and the optional office deployment.
 
-## Escaneo local opcional
+## How it works
 
-La edición local puede leer imágenes JPG o PNG y documentos PDF con la GPU del navegador o con la CPU. Admite archivos de hasta 16 MiB, PDF de hasta 5 páginas e imágenes de hasta 32 megapíxeles. Una vez instalados los archivos del método que elegiste, el escaneo funciona sin conexión a internet.
+- [Vehicle extraction](src/vehicle.js) uses local rules on pasted or recognized text. Users choose which suggestions replace existing values. For scanned documents, conflicting values are flagged for manual entry, and valid OCR coordinates can link a suggestion to its source block. See the [vehicle tests](tests/vehicle.test.cjs).
+- [Word generation](src/word.js) writes the DOCX layout, including page dimensions, margins and exact line spacing. The screen preview is approximate, and Word determines final pagination. [Export tests](tests/word.cjs) inspect generated documents.
+- The optional Python [OCR service](ocr/server.py) uses a single worker for CPU inference with PaddleOCR-VL. The WebGPU path prepares pages locally and uses PP-OCRv5 with ONNX Runtime Web in a compatible browser. [Document limits](ocr/document.py) and [OCR tests](tests/test_ocr.py) cover input handling. Recognition and formatting suggestions need human review.
+- Vue and Vite produce a [self-contained HTML file](Folio.html), making offline distribution simple. Interface changes require rebuilding the file. See [build configuration](vite.config.js) and [assembly](build.cjs).
 
-### GPU local con WebGPU
+## Privacy and review
 
-Folio prepara las páginas en el servidor local y las reconoce en el navegador con PP-OCRv5 y ONNX Runtime Web. En Linux, necesitás Chromium con una GPU compatible con WebGPU, Python 3.12, `uv`, `curl` y Node.js 22.12 o posterior. Desde la raíz del repositorio, ejecutá estos comandos para compilar Folio e instalar los archivos de reconocimiento
+The standalone editor processes content on the device. Drafts are unencrypted JSON files, so store them appropriately and keep client documents out of the repository. Optional local scanning requires a separate installation and model downloads, after which it can work offline. A separately configured [Runpod option](ocr/RUNPOD.md) sends full page images over the internet, including visible signatures and personal data, and is not part of the default offline workflow.
 
-```sh
-npm ci
-npm run build
-uv venv --python 3.12 .venv
-uv pip install --python .venv/bin/python -r requirements-ocr-webgpu.txt
-.venv/bin/python -m ocr.webgpu_assets
-./launch-folio --webgpu
-```
+Folio prepares drafts for professional review. Compare extracted vehicle identifiers and amounts with the source, and have the notarial office review the text, decisions and signing authority before use. Test with fictional data.
 
-La instalación guarda unos 42 MB de modelos y componentes de ejecución en `~/.local/share/folio/models/webgpu/`, o en `$XDG_DATA_HOME/folio/models/webgpu/` si configuraste esa variable. Para volver a abrir Folio con **GPU local (WebGPU)** seleccionada, ejecutá `./launch-folio --webgpu`. Este comando abre Chromium con Vulkan y un perfil propio de Folio. Si el navegador no encuentra una GPU compatible, podés elegir **CPU local** si instalaste ese método.
+## Develop and test
 
-### CPU local
-
-La CPU usa PaddleOCR-VL-1.8. En Linux x86-64 necesitás Python 3.12, `uv`, `curl` y el archivo `Folio.html` en la raíz del repositorio. Si cambiaste el código de la interfaz, compilalo con los pasos de [Desarrollo](#desarrollo). Ejecutá estos comandos desde la raíz del repositorio
-
-```sh
-uv venv --python 3.12 .venv
-uv pip install --python .venv/bin/python -r requirements-ocr.txt
-.venv/bin/python -m ocr.models
-./launch-folio
-```
-
-La instalación descarga unos 2,1 GB en modelos desde Hugging Face. Los archivos quedan en `~/.local/share/folio/models/` o en `$XDG_DATA_HOME/folio/models/` si configuraste esa variable. Si se interrumpe una descarga, repetí `.venv/bin/python -m ocr.models` para continuar.
-
-### Revisar y aplicar resultados
-
-`./launch-folio` inicia Folio en `http://127.0.0.1:8765` y lo abre en el navegador predeterminado. La primera lectura incluye la carga de los modelos en memoria. Podés detener el servidor con **Ctrl+C** en la terminal desde la que se abrió.
-
-- En el acta, abrí **Vehículo → Escanear documento** y marcá las sugerencias que querés aplicar.
-- En **Escritura pública**, elegí **Escanear documento**. Revisá y corregí la transcripción, elegí en qué campo de la escritura querés incorporar el texto y seleccioná **Insertar texto**.
-
-Al elegir una foto JPG o PNG, el navegador comprueba localmente si hay poca nitidez, reflejos o bordes que podrían estar cortados. Estos avisos son orientativos y no bloquean el escaneo. No se aplican a PDF.
-
-Para cotejar un dato sugerido del vehículo, usá **Ver en el documento**. En una escritura, abrí **Ubicar texto de esta página** y elegí el fragmento original. Folio resalta el bloque de texto en su página cuando el OCR devuelve coordenadas válidas. La transcripción que editaste puede diferir del bloque reconocido.
-
-Al transcribir una escritura, el navegador analiza la vista previa y marca las posibles negritas con `**asteriscos dobles**`. Las marcas son sugerencias. Podés elegir **Quitar negritas sugeridas** o **Volver a agregar negritas** antes de editar. Si ya corregiste el texto, ajustá los asteriscos directamente para conservar tus cambios. Compará siempre las palabras y el formato con el documento original.
-
-En Linux Mint, agregá **Folio · Escaneo local** al menú de aplicaciones y al Escritorio con
-
-```sh
-./launch-folio --install-shortcuts
-```
-
-Los accesos apuntan a esta copia del repositorio. Si la movés, volvé a instalarlos desde su nueva ubicación. Si el puerto 8765 está ocupado, podés elegir otro con `--port 8766` al abrir Folio o instalar los accesos directos.
-
-### Escaneo opcional con Runpod
-
-**La instalación normal procesa los documentos localmente.** En una instalación de oficina configurada para Runpod, el editor muestra **Escaneo con Runpod**. Cuando elegís ese método, Folio envía por internet una imagen completa de cada página, con firmas y datos personales. Si falla el servicio externo, el servidor de la oficina intenta hacer el reconocimiento en su CPU. También podés elegir **CPU local** o **GPU local (WebGPU)** si están disponibles. Esas dos opciones procesan los archivos dentro de la oficina.
-
-La [guía de Runpod](ocr/RUNPOD.md) explica cómo funciona la conexión, cómo resguardar las claves, qué consume saldo y cómo comprobar el reconocimiento con una factura ficticia.
-
-## Datos y alcance
-
-El ejemplo usa datos ficticios. Folio aplica reglas locales al texto pegado o reconocido y no se conecta a WhatsApp. Folio mantiene en memoria el archivo y las imágenes de la revisión, y el servidor no registra el contenido de los documentos. Los borradores se guardan en archivos JSON sin cifrar. Usá datos ficticios durante las pruebas y mantené los documentos de clientes fuera del repositorio.
-
-Compará los datos detectados con el documento original, especialmente el chasis, la matrícula y los importes. La escribanía debe revisar el texto, las decisiones y las facultades de firma antes de utilizar el acta.
-
-## Desarrollo
-
-Con Node.js 22.12 o posterior y npm, ejecutá en la raíz del repositorio
+With Node.js 22.12 or later and npm, run from the repository root
 
 ```sh
 npm ci
 npm run build
-```
-
-La interfaz usa Vue, Vite y componentes de shadcn-vue. El código está en `src/`. La compilación integra el código, los estilos, la ilustración, los íconos de Lucide y las fuentes en `Folio.html`. Las licencias correspondientes se incluyen al final de ese archivo. Si cambiás el código, volvé a generar el HTML y guardá ambos cambios en el mismo commit.
-
-Usá `npm run dev` para trabajar en la interfaz. Para probar el escaneo con el servidor local, ejecutá `npm run build` y abrí la aplicación con `./launch-folio`.
-
-Para probar con Chromium y Playwright, ejecutá
-
-```sh
 npx playwright install chromium
 npm test
 ```
 
-Si ya tenés Chromium instalado, podés indicar su ruta con la variable de entorno `CHROMIUM_PATH`. Las pruebas verifican el flujo sin conexión, la detección y revisión de datos, las validaciones, las descargas, la reapertura de borradores y el diseño en distintos tamaños de pantalla. Usá `node tests/ocr.cjs` después de compilar para probar el diálogo de escaneo con una respuesta simulada. Los archivos de prueba quedan en `test-results/` y se excluyen de Git.
-
-Para comprobar los formatos y límites de archivos, el origen de las solicitudes y las respuestas de la API de escaneo, instalá las dependencias de OCR y ejecutá
+`npm run dev` starts the development interface. For the model-free Python service tests, use Python 3.12 in a separate environment
 
 ```sh
-uv pip install --python .venv/bin/python httpx
-.venv/bin/python -m unittest discover -s tests -p test_ocr.py
+python3.12 -m venv .venv/folio-tests
+.venv/folio-tests/bin/python -m pip install -r requirements-test.txt
+.venv/folio-tests/bin/python -m unittest discover -s tests -v
 ```
 
-Con los modelos instalados, podés agregar una prueba de reconocimiento de datos ficticios en JPG y PDF
-
-```sh
-FOLIO_REAL_OCR=1 .venv/bin/python -m unittest discover -s tests -p test_ocr.py
-```
-
-Para probar el flujo completo de escaneo y exportación en el navegador, compilá la interfaz y dejá abierta la edición local en el puerto 8765
-
-```sh
-./launch-folio --no-open --port 8765
-```
-
-En otra terminal, ejecutá la prueba con Chromium y `unzip`. El reconocimiento en CPU puede tardar varios minutos.
-
-```sh
-node tests/real-ocr.cjs
-```
-
-Para repetir la prueba con la GPU física en Linux, usá una sesión gráfica, Chromium con soporte de Vulkan y la fuente DejaVu Sans para el documento ficticio
-
-```sh
-CHROMIUM_PATH=/usr/bin/chromium FOLIO_REAL_WEBGPU=1 node tests/real-ocr.cjs
-```
+The JavaScript test suite rebuilds the standalone file and covers the editing workflow, Word export and browser interactions. Set `CHROMIUM_PATH` if using a system Chromium. The [CI workflow](.github/workflows/checks.yml) also runs model-free Python tests. The [Spanish guide](docs/README.es.md#desarrollo) covers optional OCR setup and real recognition tests that require models.
